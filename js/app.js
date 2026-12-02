@@ -1791,7 +1791,8 @@ async function init() {
   if (state.cloud.session) {
     if (state.cloud.dirty) cloudPush(); else cloudPull(false);
   } else {
-    Sync.remoteSha('').then((sha) => { state.cloud.remote = !!sha; }).catch(() => { state.cloud.remote = false; }).then(renderCloud);
+    // tekshirib bo'lmasa ham (internet/limit) — kod bilan ochish oynasi ko'rsatiladi
+    Sync.remoteSha('').then((sha) => { state.cloud.remote = !!sha; }).catch(() => { state.cloud.remote = true; }).then(renderCloud);
   }
 }
 

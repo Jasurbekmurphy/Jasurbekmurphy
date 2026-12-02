@@ -81,27 +81,59 @@
   }
 
   // Bulutdagi faylning ma'lumoti: { sha, text } yoki null (hali yo'q)
+  // GitHub API'ga kodsiz (tokensiz) so'rovlar bitta IP'dan soatiga 60 ta bilan cheklangan — maktab/ofis tarmog'ida
+  // limit tez tugaydi. Shunda fayl to'g'ridan-to'g'ri olinadi, sha esa git usulida (blob SHA-1) hisoblanadi.
+  const RAW = `https://raw.githubusercontent.com/${CONFIG.owner}/${CONFIG.repo}/${CONFIG.branch}/${CONFIG.path}`;
+  async function blobSha(bytes) {
+    const head = enc.encode(`blob ${bytes.length}\0`);
+    const all = new Uint8Array(head.length + bytes.length);
+    all.set(head); all.set(bytes, head.length);
+    return [...new Uint8Array(await crypto.subtle.digest('SHA-1', all))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  async function fetchRaw() {
+    let res = null;
+    for (const u of [`${RAW}?t=${Date.now()}`, `${CONFIG.path}?t=${Date.now()}`]) {
+      try { res = await fetch(u, { cache: 'no-store' }); } catch (e) { res = null; }
+      if (res && (res.ok || res.status === 404)) break;
+    }
+    if (!res) throw new Error("Internetga ulanib bo'lmadi");
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error('Bulutdagi bazani olib bo\'lmadi (' + res.status + ')');
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    return { sha: await blobSha(bytes), text: dec.decode(bytes) };
+  }
+  async function apiGet(url, token) {
+    try {
+      const res = await fetch(url, { headers: headers(token), cache: 'no-store' });
+      if (res.ok || res.status === 404) return res;
+      if (token || (res.status !== 403 && res.status !== 429)) throw await apiError(res);
+    } catch (e) {
+      if (token) throw e;
+    }
+    return null; // limit tugagan yoki tarmoq xatosi — zaxira yo'l
+  }
+
   async function fetchRemote(token) {
     const url = `${API}?ref=${encodeURIComponent(CONFIG.branch)}&t=${Date.now()}`;
-    const res = await fetch(url, { headers: headers(token), cache: 'no-store' });
+    const res = await apiGet(url, token);
+    if (!res) return fetchRaw();
     if (res.status === 404) return null;
-    if (!res.ok) throw await apiError(res);
     const meta = await res.json();
     let text;
     if (meta.content && meta.encoding === 'base64') {
       text = dec.decode(fromB64(meta.content));
     } else {
       const raw = await fetch(url, { headers: headers(token, true), cache: 'no-store' });
-      if (!raw.ok) throw await apiError(raw);
+      if (!raw.ok) { if (!token) return fetchRaw(); throw await apiError(raw); }
       text = await raw.text();
     }
     return { sha: meta.sha, text };
   }
 
   async function remoteSha(token) {
-    const res = await fetch(`${API}?ref=${encodeURIComponent(CONFIG.branch)}&t=${Date.now()}`, { headers: headers(token), cache: 'no-store' });
+    const res = await apiGet(`${API}?ref=${encodeURIComponent(CONFIG.branch)}&t=${Date.now()}`, token);
+    if (!res) { const r = await fetchRaw(); return r && r.sha; }
     if (res.status === 404) return null;
-    if (!res.ok) throw await apiError(res);
     return (await res.json()).sha;
   }
 
