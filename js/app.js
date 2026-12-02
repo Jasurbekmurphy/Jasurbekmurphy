@@ -1,4 +1,4 @@
-/* global XLSX, Match, XlsxFill */
+/* global placeFromList, XLSX, Match, XlsxFill */
 'use strict';
 
 // ---------------------------------------------------------------- yordamchilar
@@ -1296,7 +1296,8 @@ function renderCompanies() {
           </div>
         </div>
       </details>`; }).join('') || '<p class="muted">Hech narsa topilmadi.</p>'}</div>`}
-    <div class="row-btns"><button class="primary" id="comp-xl">Korxonalar ro'yxatini Excel'ga</button></div>`;
+    <div class="row-btns"><button class="primary" id="comp-xl">Korxonalar ro'yxatini Excel'ga</button>
+      <label class="file-btn" title="Excel (masalan Stipendiya fayli): JShShIR, F.I.Sh, Guruh, Korxona ustunlari bo'yicha">📋 Ro'yxat (Excel) bo'yicha korxonalarni joylashtirish<input type="file" id="comp-place" accept=".xlsx,.xlsm,.xls"></label></div>`;
 
   $('#comp-q').oninput = (e) => {
     ui.q = e.target.value;
@@ -1351,6 +1352,7 @@ function renderCompanies() {
     const blob = await XlsxWrite.buildWorkbook({ title: c.name + ' — o\'quvchilar', sheetName: 'O\'quvchilar', headers: ['№', 'F.I.Sh', 'Guruh', 'Telefon', "O'quvchi shartnomasi"], rows });
     downloadBlob(blob, c.name.replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 60) + '.xlsx');
   }));
+  $('#comp-place').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) placeFromList(f); };
   $('#comp-xl').onclick = async () => {
     const rows = list.map((c, i) => [i + 1, c.name, c.rows.length, c.groups.map(([gname, n]) => `${gname} (${n})`).join(', '),
       c.inst ? INST_LABEL : c.contract === true ? '+' : c.contract ? 'qisman (guruhlar bo\'yicha)' : '−', c.inst ? INST_LABEL : c.order === true ? '+' : c.order ? 'qisman (guruhlar bo\'yicha)' : '−', c.need ? `${c.withContract}/${c.need}` : INST_LABEL, data.people(c.rows).join('; ')]);
