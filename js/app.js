@@ -216,7 +216,7 @@ const state = {
   templates: [],   // saqlangan jadval shablonlari
   table: null,     // "Jadval" panelidagi joriy sozlama
   view: null,      // baza + qo'shimcha (virtual) ustunlar: shartnoma belgilari
-  script: 'orig',  // ko'rinish: 'orig' | 'lat' | 'cyr'
+  script: 'lat',   // ko'rinish: 'orig' | 'lat' | 'cyr' (standart — lotin)
   marks: { comp: {}, stu: {} }, // korxona va o'quvchi shartnomasi belgilari
   resp: { people: [], assign: {} }, // mas'ul shaxslar va ularga biriktirilgan korxonalar
   band: {},        // bandlik: o'quvchi rasmiy ish joyi, to'lov turi, oylik
@@ -1057,6 +1057,16 @@ function studentContract(row) {
   return { on: false, src: 'default' };
 }
 
+// Korxona nomini lotinchaga o'girish. "е" va "ц" kalitga mos ravishda "e" va "s" bo'ladi ("ye"/"ts" emas),
+// shunda Match.norm(lotincha) === Match.norm(kirillcha) — shartnoma belgilari, mas'ullar va davomat yo'qolmaydi.
+function companyLatin(v) {
+  if (typeof v !== 'string' || !/[Ѐ-ӿ]/.test(v)) return v;
+  return Translit.toLatin(v.replace(/е/g, 'э').replace(/Е/g, 'Э').replace(/ц/g, 'с').replace(/Ц/g, 'С'));
+}
+
+// Bazadan tashqaridagi nomlarni (haqiqiy joy, bandlik ish joyi, korxona ro'yxatlari) ko'rsatish uchun
+const dispComp = (v) => (state.script === 'lat' ? companyLatin(v) : v);
+
 function computeView() {
   const db = state.db;
   if (!db) { state.view = null; return; }
@@ -1072,14 +1082,16 @@ function computeView() {
     (() => { const sc = studentContract(r); return sc.na ? naLabel(sc) : sc.on ? '+' : '−'; })(),
     ci >= 0 ? (isNoCompanyName(r[ci]) ? CAT4_LABEL : isInstitutionName(r[ci]) ? INST_LABEL : companyOrder(r[ci], gvi >= 0 ? r[gvi] : null) ? '+' : '−') : null,
   ]));
-  // Kirill/lotin: korxona nomi ustunidan boshqa hamma matn o'giriladi
+  // Kirill/lotin: hamma matn o'giriladi. Lotin rejimida korxona nomlari ham — kalitni (companyKey) o'zgartirmaydigan usulda;
+  // kirill rejimida korxona nomlari o'zgarmaydi.
   const sc = state.script;
   if (sc && sc !== 'orig') {
     const conv = (v) => Translit.convert(v, sc);
+    const compConv = (v) => (sc === 'lat' ? companyLatin(v) : v);
     state.view = {
       ...db,
       fields: fields.map((f) => ({ ...f, name: conv(f.name), disp: conv(f.label) })),
-      rows: rows.map((r) => r.map((v, i) => (i === ci || fields[i].virtual ? v : conv(v)))),
+      rows: rows.map((r) => r.map((v, i) => (fields[i].virtual ? v : i === ci ? compConv(v) : conv(v)))),
     };
   } else {
     state.view = { ...db, fields, rows };
@@ -1688,14 +1700,16 @@ function renderCloud() {
 // ---------------------------------------------------------------- Ishga tushirish
 async function init() {
   document.querySelectorAll('.tab').forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
-  try { state.script = localStorage.getItem('script') || 'orig'; } catch (e) { /* ixtiyoriy */ }
+  // Standart: lotin yozuvi (kirillcha kerak bo'lsa — "Кирилл" tugmasi)
+  state.script = 'lat';
+  try { state.script = localStorage.getItem('script2') || 'lat'; } catch (e) { /* ixtiyoriy */ }
   const syncScriptBtns = () => document.querySelectorAll('[data-script]').forEach((b) => b.classList.toggle('on', b.dataset.script === state.script));
   document.querySelectorAll('[data-script]').forEach((b) => (b.onclick = () => {
     state.script = b.dataset.script;
-    try { localStorage.setItem('script', state.script); } catch (e) { /* ixtiyoriy */ }
+    try { localStorage.setItem('script2', state.script); } catch (e) { /* ixtiyoriy */ }
     syncScriptBtns();
     onDbChanged();
-    toast(state.script === 'lat' ? "Lotin yozuvi (korxona nomlari o'zgarmaydi)" : state.script === 'cyr' ? "Кирилл ёзуви (korxona nomlari o'zgarmaydi)" : 'Asl holatda');
+    toast(state.script === 'lat' ? 'Lotin yozuvi' : state.script === 'cyr' ? "Кирилл ёзуви (korxona nomlari o'zgarmaydi)" : 'Asl holatda (bazadagidek)');
   }));
   syncScriptBtns();
   let tab = 'p-dash';

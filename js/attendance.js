@@ -1,4 +1,4 @@
-/* global dbChanged, companyKey, studentCategory, state, $, esc, toast, Match, saveLocal, cloudPush, companyGroups, studentContract, studentKey, dbFieldIdx, XlsxWrite, downloadBlob, readWorkbook, readFile, companyKey, dialog, refreshDashAtt */
+/* global dbChanged, companyKey, studentCategory, state, $, esc, toast, Match, saveLocal, cloudPush, companyGroups, studentContract, studentKey, dbFieldIdx, XlsxWrite, downloadBlob, readWorkbook, readFile, companyKey, dialog, refreshDashAtt, dispComp */
 'use strict';
 // Mas'ul shaxslar va Telegram bot orqali davomat.
 
@@ -66,7 +66,7 @@ const ownersOf = (ck) => [...new Set([state.resp.assign[ck], ...Object.values(sp
 // Davomat uchun korxonalar: ta'lim muassasasi va shartnoma talab qilinmaydiganlar chiqariladi
 const PSEUDO = { inst: { key: '__inst', name: "Ta'lim muassasasi (3-toifa)" }, cat4: { key: '__cat4', name: 'Biriktirilmaganlar (4-toifa)' } };
 // O'quvchining haqiqiy ish joyi (faqat davomat uchun). Rasmiy (pechatli) korxona bazada qoladi.
-const realPlaceOf = (r) => ((state.resp.real || {})[studentKey(r)] || '').trim();
+const realPlaceOf = (r) => dispComp(((state.resp.real || {})[studentKey(r)] || '').trim());
 
 // Davomat uchun "korxonalar": o'quvchi haqiqiy joyi bo'yicha (bo'lmasa — rasmiy korxonasi bo'yicha)
 function attCompanies() {
@@ -1097,7 +1097,7 @@ function realKnownPlaces() {
   const cfi = dbFieldIdx('korxonanomi', 'korxona');
   const set = new Set(Object.values(state.resp.real || {}));
   if (cfi >= 0) for (const r of state.db.rows) if (r[cfi] != null && String(r[cfi]).trim()) set.add(String(r[cfi]).trim());
-  return [...set].sort((a, b) => a.localeCompare(b, 'uz'));
+  return [...new Set([...set].map(dispComp))].sort((a, b) => a.localeCompare(b, 'uz'));
 }
 
 function realHtml() {
@@ -1111,7 +1111,7 @@ function realHtml() {
     const k = studentKey(r);
     return `<div class="rp-row">
       <div class="rp-name"><b>${esc(r[ni] ?? '')}</b><span class="muted small">${gi >= 0 ? esc(r[gi] ?? '') + '-guruh · ' : ''}🏢 rasmiy: ${esc(cfi >= 0 ? r[cfi] ?? '—' : '—')}</span></div>
-      <input list="rp-places" data-rp="${esc(k)}" value="${esc(real[k] || '')}" placeholder="📍 Haqiqiy joyi (do'kon, MFY…)">
+      <input list="rp-places" data-rp="${esc(k)}" value="${esc(dispComp(real[k] || ''))}" placeholder="📍 Haqiqiy joyi (do'kon, MFY…)">
       ${real[k] ? `<button type="button" class="icon-btn" data-rpdel="${esc(k)}" title="Olib tashlash">✕</button>` : ''}
     </div>`;
   };

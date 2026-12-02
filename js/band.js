@@ -1,4 +1,4 @@
-/* global companyKey, state, $, esc, toast, Match, saveLocal, cloudPush, studentKey, dbFieldIdx, XlsxWrite, downloadBlob, readWorkbook, readFile, dialog, findHeader */
+/* global companyKey, state, $, esc, toast, Match, saveLocal, cloudPush, studentKey, dbFieldIdx, XlsxWrite, downloadBlob, readWorkbook, readFile, dialog, findHeader , dispComp */
 'use strict';
 // Bandlik: o'quvchi rasmiy qayerda ishlaydi, maosh qanday olinadi (oylik / naqd) va oylik miqdori.
 // Ma'lumot bazaning ustunlariga tegmaydi — alohida saqlanadi: state.band[studentKey] = { w, t, s }
@@ -54,7 +54,7 @@ function bandCompanies(all, cfi) {
   const m = new Map();
   for (const { raw } of all) {
     const k = companyKey(raw[cfi]) || '__none';
-    if (!m.has(k)) m.set(k, { k, name: k === '__none' ? '(korxonasiz)' : String(raw[cfi]).trim(), n: 0 });
+    if (!m.has(k)) m.set(k, { k, name: k === '__none' ? '(korxonasiz)' : dispComp(String(raw[cfi]).trim()), n: 0 });
     m.get(k).n++;
   }
   return [...m.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, 'uz'));
@@ -127,7 +127,7 @@ function renderBand() {
         return `<div class="band-row ${b.w ? 'on' : ''}" data-k="${esc(key)}">
           <span class="bd-n">${k + 1}</span>
           <span class="bd-name"><b>${esc(r[ni] ?? '')}</b><span class="muted small">${gi >= 0 ? esc(r[gi] ?? '') + '-guruh' : ''}${ci >= 0 && r[ci] != null ? ' · ' + esc(r[ci]) + '-kurs' : ''}</span></span>
-          <input class="bd-w" data-f="w" value="${esc(b.w || '')}" placeholder="Ish joyi (tashkilot nomi)…">
+          <input class="bd-w" data-f="w" value="${esc(dispComp(b.w || ''))}" placeholder="Ish joyi (tashkilot nomi)…">
           <span class="seg bd-t">${PAY.map(([t, l]) => `<button type="button" data-t="${t}" class="${b.t === t ? 'on' : ''}">${l}</button>`).join('')}</span>
           <input class="bd-s" data-f="s" value="${esc(fmtSum(b.s))}" inputmode="numeric" placeholder="0">
         </div>`;
