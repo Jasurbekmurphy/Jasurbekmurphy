@@ -1414,7 +1414,7 @@ function syncBase(p) {
   return JSON.parse(JSON.stringify({
     db: dbSig(p.db), tpl: byKey(p.templates, 'name'),
     comp: (p.marks && p.marks.comp) || {}, stu: (p.marks && p.marks.stu) || {}, cg: (p.marks && p.marks.cg) || {},
-    people: byKey(p.resp && p.resp.people, 'id'), assign: (p.resp && p.resp.assign) || {}, sched: (p.resp && p.resp.sched) || {}, real: (p.resp && p.resp.real) || {}, assignBy: (p.resp && p.resp.assignBy) || {}, band: p.band || {}, bot: p.bot || null,
+    people: byKey(p.resp && p.resp.people, 'id'), assign: (p.resp && p.resp.assign) || {}, sched: (p.resp && p.resp.sched) || {}, real: (p.resp && p.resp.real) || {}, leaders: byKey(p.resp && p.resp.leaders, 'id'), lead: (p.resp && p.resp.lead) || {}, assignBy: (p.resp && p.resp.assignBy) || {}, band: p.band || {}, bot: p.bot || null,
   }));
 }
 
@@ -1444,12 +1444,15 @@ function mergePayload(base, L, R, prefer) {
     const v = Object.fromEntries(Object.entries(assignBy[k] || {}).filter(([, id]) => people[id]));
     if (Object.keys(v).length) assignBy[k] = v; else delete assignBy[k];
   }
+  const leaders = mergeMap(b.leaders, l.leaders, r.leaders, prefer);
+  const lead = mergeMap(b.lead, l.lead, r.lead, prefer);
+  for (const k of Object.keys(lead)) if (!leaders[lead[k]]) delete lead[k];
   return {
     ...R, v: 1, savedAt: Date.now(), token: R.token || L.token, db, bot: bot || L.bot || R.bot,
     templates: Object.values(mergeMap(b.tpl, l.tpl, r.tpl, prefer)),
     marks: { comp: mergeMap(b.comp, l.comp, r.comp, prefer), stu: mergeMap(b.stu, l.stu, r.stu, prefer), cg: mergeMap(b.cg, l.cg, r.cg, prefer) },
     band: mergeMap(b.band, l.band, r.band, prefer),
-    resp: { ...(R.resp || {}), people: Object.values(people), assign, assignBy, sched: mergeMap(b.sched, l.sched, r.sched, prefer), real: mergeMap(b.real, l.real, r.real, prefer) },
+    resp: { ...(R.resp || {}), people: Object.values(people), assign, assignBy, sched: mergeMap(b.sched, l.sched, r.sched, prefer), real: mergeMap(b.real, l.real, r.real, prefer), leaders: Object.values(leaders), lead },
   };
 }
 

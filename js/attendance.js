@@ -189,10 +189,11 @@ function renderAttendance() {
     <div class="seg wide att-tabs">
       <button data-sub="att" class="${attUi.sub === 'att' ? 'on' : ''}">📊 Davomat</button>
       <button data-sub="people" class="${attUi.sub === 'people' ? 'on' : ''}">👤 Mas'ullar</button>
+      <button data-sub="lead" class="${attUi.sub === 'lead' ? 'on' : ''}">👔 Rahbarlar</button>
       <button data-sub="sched" class="${attUi.sub === 'sched' ? 'on' : ''}">📅 3+3</button>
       <button data-sub="bot" class="${attUi.sub === 'bot' ? 'on' : ''}">⚙️ Bot</button>
     </div>`;
-  const body = attUi.sub === 'people' ? peopleHtml() : attUi.sub === 'bot' ? botHtml() : attUi.sub === 'sched' ? schedHtml() : attHtml();
+  const body = attUi.sub === 'people' ? peopleHtml() : attUi.sub === 'lead' ? leadHtml() : attUi.sub === 'bot' ? botHtml() : attUi.sub === 'sched' ? schedHtml() : attHtml();
   box.innerHTML = tabs + body;
   box.querySelectorAll('[data-sub]').forEach((b) => (b.onclick = async () => {
     attUi.sub = b.dataset.sub;
@@ -201,6 +202,7 @@ function renderAttendance() {
     if (attUi.sub === 'people' || attUi.sub === 'bot') { await loadStatus(); renderAttendance(); }
   }));
   if (attUi.sub === 'people') bindPeople(box);
+  else if (attUi.sub === 'lead') bindLead(box);
   else if (attUi.sub === 'sched') bindSched(box);
   else if (attUi.sub === 'bot') bindBot(box);
   else bindAtt(box);
@@ -1258,4 +1260,170 @@ async function importReal(file) {
     renderAttendance();
     toast(`Yangilandi ✓ — haqiqiy joy: ${changes.size}, rasmiy korxona: ${offList.length}`, 'ok');
   };
+}
+
+// ---------------------------------------------------------------- 👔 Rahbar mas'ullar
+// Rahbarlar (direktor o'rinbosarlari, bo'lim boshliqlari…) korxonalarga bo'linadi: har bir korxona uchun javobgar rahbar.
+const leadUi = { q: '', groups: [], gOpen: false, free: false, who: '' };
+const leadersOf = () => state.resp.leaders || [];
+const leadOf = (ck) => {
+  const id = (state.resp.lead || {})[ck];
+  return id && leadersOf().some((l) => l.id === id) ? id : '';
+};
+
+function leadHtml() {
+  const { list, gi } = attCompanies();
+  const leaders = leadersOf();
+  const people = new Map(state.resp.people.map((p) => [p.id, p.name]));
+  const cnt = new Map(), scnt = new Map();
+  for (const c of list) { const l = leadOf(c.key); if (l) { cnt.set(l, (cnt.get(l) || 0) + 1); scnt.set(l, (scnt.get(l) || 0) + c.rows.length); } }
+  const groupVals = gi >= 0 ? [...new Set(list.flatMap((c) => c.rows.map((r) => String(r[gi] ?? '').trim())).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'uz', { numeric: true })) : [];
+  leadUi.groups = leadUi.groups.filter((g) => groupVals.includes(g));
+  const q = Match.norm(leadUi.q);
+  let comps = list;
+  if (q) comps = comps.filter((c) => Match.norm(c.name).includes(q));
+  if (leadUi.groups.length) { const set = new Set(leadUi.groups); comps = comps.filter((c) => c.rows.some((r) => set.has(String(r[gi] ?? '').trim()))); }
+  if (leadUi.free) comps = comps.filter((c) => !leadOf(c.key));
+  if (leadUi.who) comps = comps.filter((c) => leadOf(c.key) === leadUi.who);
+  const free = list.filter((c) => !leadOf(c.key)).length;
+  const opts = (sel) => `<option value="">— rahbar biriktirilmagan —</option>${leaders.map((l) => `<option value="${esc(l.id)}" ${sel === l.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}`;
+  const grpOf = (c) => gi >= 0 ? [...new Set(c.rows.map((r) => groupKey(r[gi])).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'uz', { numeric: true })).join(', ') : '';
+  return `
+    <div class="att-grid">
+      <div class="box">
+        <h3>👔 Rahbar mas'ullar (${leaders.length})</h3>
+        <form id="l-add" class="p-form">
+          <input id="la-name" placeholder="F.I.Sh *" required>
+          <input id="la-pos" placeholder="Lavozimi (masalan: direktor o'rinbosari)">
+          <input id="la-ph" placeholder="Telefon: 90 123 45 67" inputmode="tel">
+          <button class="primary" type="submit">＋ Qo'shish</button>
+        </form>
+        <p class="fl-note">Rahbar qo'shing, so'ng o'ng tomonda qaysi korxonalar unga tegishli ekanini belgilang.</p>
+        <div class="p-list">${leaders.map((l) => `
+          <div class="p-card ${leadUi.who === l.id ? 'on-soft' : ''}">
+            <div class="p-top"><b>${esc(l.name)}</b></div>
+            <div class="p-meta">${l.pos ? '💼 ' + esc(l.pos) + ' · ' : ''}${l.phone ? '📞 ' + esc(l.phone) + ' · ' : ''}🏢 ${cnt.get(l.id) || 0} ta korxona · 👥 ${scnt.get(l.id) || 0} o'quvchi</div>
+            <div class="p-act"><button data-lshow="${esc(l.id)}" title="Faqat shu rahbarning korxonalari">${leadUi.who === l.id ? '✕' : '👁'}</button><button data-ledit="${esc(l.id)}">✏️</button><button class="danger" data-ldel="${esc(l.id)}">🗑</button></div>
+          </div>`).join('') || '<p class="muted small">Hali rahbar qo\'shilmagan.</p>'}</div>
+        <div class="row-btns"><button id="l-xl" type="button" ${leaders.length ? '' : 'disabled'}>⬇ Excel'ga yuklab olish</button></div>
+        <p class="fl-note">Excel'da: har bir rahbar, unga tegishli korxonalar, guruhlar, o'quvchilar soni va davomat mas'ullari.</p>
+      </div>
+      <div class="box">
+        <h3>Korxonalarni rahbarlarga bo'lish</h3>
+        <div class="a-bar">
+          <input type="search" id="l-q" placeholder="Korxona nomi…" value="${esc(leadUi.q)}">
+          <button type="button" id="l-group" class="a-gbtn ${leadUi.groups.length ? 'on-soft' : ''}">${leadUi.groups.length ? `Guruhlar: ${leadUi.groups.map(esc).join(', ')}` : 'Barcha guruhlar'} ▾</button>
+          <label class="check"><input type="checkbox" id="l-free" ${leadUi.free ? 'checked' : ''}> Faqat rahbarsizlar (${free})</label>
+        </div>
+        ${leadUi.who ? `<p class="small">Faqat <b>${esc((leaders.find((l) => l.id === leadUi.who) || {}).name || '')}</b>ning korxonalari ko'rsatilmoqda. <button type="button" class="link" id="l-who-x">Hammasini ko'rsatish</button></p>` : ''}
+        ${leadUi.gOpen ? `<div class="a-gpanel">
+          <div class="a-gpanel-top"><span class="small muted">Bir nechta guruhni belgilang</span>
+            <span><button type="button" class="link" id="l-gclear">Hammasini olib tashlash</button> <button type="button" id="l-gdone">✓ Tayyor</button></span></div>
+          <div class="chips">${groupVals.map((g) => `<label class="chip ${leadUi.groups.includes(g) ? 'on' : ''}"><input type="checkbox" data-lg="${esc(g)}" ${leadUi.groups.includes(g) ? 'checked' : ''}><span class="cv">${esc(g)}</span></label>`).join('')}</div>
+        </div>` : ''}
+        ${leaders.length ? `<div class="a-bulk"><span class="small">Ro'yxatdagi ${comps.length} ta korxonani</span>
+          <select id="l-bulk-p">${opts('')}</select><button id="l-bulk-go">biriktirish</button></div>` : '<p class="small warn">Avval chap tomonda rahbar qo\'shing.</p>'}
+        <div class="a-list">${comps.map((c) => {
+          const own = ownersOf(c.key).map((id) => people.get(id)).filter(Boolean).join(' / ');
+          const g = grpOf(c);
+          return `<div class="a-row ${c.pseudo ? 'pseudo' : ''} ${leadOf(c.key) ? 'on' : ''}">
+            <div class="a-name"><b>${c.pseudo === 'inst' ? '🎓 ' : c.pseudo === 'cat4' ? '🚫 ' : c.real ? '📍 ' : ''}${esc(c.name)}</b><span class="muted small">${c.rows.length} o'quvchi${g ? ' · ' + esc(g) : ''}${own ? " · mas'ul: " + esc(own) : ''}</span></div>
+            <div class="a-sel"><select data-lead="${esc(c.key)}">${opts(leadOf(c.key))}</select></div>
+          </div>`;
+        }).join('') || '<p class="muted small">Korxona topilmadi.</p>'}</div>
+      </div>
+    </div>`;
+}
+
+function bindLead(box) {
+  const ensure = () => { state.resp.leaders = [...leadersOf()]; state.resp.lead = { ...(state.resp.lead || {}) }; };
+  $('#l-add').onsubmit = async (e) => {
+    e.preventDefault();
+    const name = $('#la-name').value.trim();
+    if (!name) return;
+    ensure();
+    state.resp.leaders.push({ id: 'l' + Date.now().toString(36), name, pos: $('#la-pos').value.trim(), phone: $('#la-ph').value.trim() });
+    await respChanged();
+    renderAttendance();
+    toast("Rahbar qo'shildi ✓", 'ok');
+  };
+  box.querySelectorAll('[data-ldel]').forEach((b) => (b.onclick = async () => {
+    const l = leadersOf().find((x) => x.id === b.dataset.ldel);
+    if (!l || !confirm(`"${l.name}" o'chirilsinmi? Unga bo'lingan korxonalar rahbarsiz qoladi.`)) return;
+    ensure();
+    state.resp.leaders = state.resp.leaders.filter((x) => x.id !== l.id);
+    for (const k of Object.keys(state.resp.lead)) if (state.resp.lead[k] === l.id) delete state.resp.lead[k];
+    if (leadUi.who === l.id) leadUi.who = '';
+    await respChanged();
+    renderAttendance();
+  }));
+  box.querySelectorAll('[data-ledit]').forEach((b) => (b.onclick = async () => {
+    ensure();
+    const i = state.resp.leaders.findIndex((x) => x.id === b.dataset.ledit);
+    const l = state.resp.leaders[i];
+    const name = prompt('F.I.Sh:', l.name); if (name === null) return;
+    const pos = prompt('Lavozimi:', l.pos || ''); if (pos === null) return;
+    const phone = prompt('Telefon:', l.phone || ''); if (phone === null) return;
+    state.resp.leaders[i] = { ...l, name: name.trim() || l.name, pos: pos.trim(), phone: phone.trim() };
+    await respChanged();
+    renderAttendance();
+  }));
+  box.querySelectorAll('[data-lshow]').forEach((b) => (b.onclick = () => { leadUi.who = leadUi.who === b.dataset.lshow ? '' : b.dataset.lshow; renderAttendance(); }));
+  const wx = $('#l-who-x'); if (wx) wx.onclick = () => { leadUi.who = ''; renderAttendance(); };
+  const q = $('#l-q');
+  q.oninput = (e) => { const pos = e.target.selectionStart; leadUi.q = e.target.value; renderAttendance(); const n = $('#l-q'); n.focus(); if (pos != null) n.setSelectionRange(pos, pos); };
+  $('#l-group').onclick = () => { leadUi.gOpen = !leadUi.gOpen; renderAttendance(); };
+  box.querySelectorAll('[data-lg]').forEach((cb) => (cb.onchange = () => {
+    const g = cb.dataset.lg;
+    leadUi.groups = cb.checked ? [...leadUi.groups.filter((x) => x !== g), g] : leadUi.groups.filter((x) => x !== g);
+    renderAttendance();
+  }));
+  const gc = $('#l-gclear'); if (gc) gc.onclick = () => { leadUi.groups = []; renderAttendance(); };
+  const gd = $('#l-gdone'); if (gd) gd.onclick = () => { leadUi.gOpen = false; renderAttendance(); };
+  $('#l-free').onchange = (e) => { leadUi.free = e.target.checked; renderAttendance(); };
+  box.querySelectorAll('[data-lead]').forEach((s) => (s.onchange = async () => {
+    ensure();
+    if (s.value) state.resp.lead[s.dataset.lead] = s.value; else delete state.resp.lead[s.dataset.lead];
+    s.closest('.a-row').classList.toggle('on', !!s.value);
+    await respChanged();
+    renderAttendance();
+  }));
+  const bg = $('#l-bulk-go');
+  if (bg) bg.onclick = async () => {
+    const id = $('#l-bulk-p').value;
+    const keys = [...box.querySelectorAll('[data-lead]')].map((s) => s.dataset.lead);
+    const l = leadersOf().find((x) => x.id === id);
+    if (!keys.length || !confirm(`${keys.length} ta korxona ${l ? `"${l.name}"ga bo'linsinmi` : 'rahbarsiz qoldirilsinmi'}?`)) return;
+    ensure();
+    for (const k of keys) { if (id) state.resp.lead[k] = id; else delete state.resp.lead[k]; }
+    await respChanged();
+    renderAttendance();
+  };
+  const xl = $('#l-xl'); if (xl) xl.onclick = downloadLead;
+}
+
+async function downloadLead() {
+  const { list, gi } = attCompanies();
+  const people = new Map(state.resp.people.map((p) => [p.id, p]));
+  const leaders = leadersOf();
+  const rows = [];
+  let no = 0;
+  const pushFor = (lid, label) => {
+    const l = leaders.find((x) => x.id === lid);
+    const cs = list.filter((c) => leadOf(c.key) === lid).sort((a, b) => a.name.localeCompare(b.name, 'uz'));
+    cs.forEach((c, j) => {
+      const groups = gi >= 0 ? [...new Set(c.rows.map((r) => groupKey(r[gi])).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'uz', { numeric: true })).join(', ') : '';
+      const own = ownersOf(c.key).map((id) => people.get(id)).filter(Boolean);
+      rows.push([++no, j ? '' : (l ? l.name : label), j ? '' : (l ? l.pos || '' : ''), j ? '' : (l ? l.phone || '' : ''), c.name, groups, c.rows.length, own.map((p) => p.name).join(' / '), own.map((p) => p.phone || '').filter(Boolean).join(' / ')]);
+    });
+    if (cs.length) rows.push(['', '', '', '', `Jami: ${cs.length} ta korxona`, '', cs.reduce((s, c) => s + c.rows.length, 0), '', '']);
+  };
+  for (const l of leaders) pushFor(l.id);
+  pushFor('', '(rahbar biriktirilmagan)');
+  const blob = await XlsxWrite.buildWorkbook({
+    title: "Rahbar mas'ullar: korxonalar bo'yicha taqsimot", sheetName: 'Rahbarlar',
+    headers: ['№', 'Rahbar (F.I.Sh)', 'Lavozimi', 'Telefoni', 'Korxona', 'Guruhlar', "O'quvchilar soni", "Davomat mas'uli", "Mas'ul telefoni"],
+    rows, minWidths: [5, 30, 22, 16, 36, 18, 10, 26, 16],
+  });
+  downloadBlob(blob, 'Rahbar masullar.xlsx');
 }
