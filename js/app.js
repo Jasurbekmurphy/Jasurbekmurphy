@@ -1605,6 +1605,63 @@ async function cloudSetup(code, token, remember) {
   if (c.dirty) { c.session = null; await saveCloudState(); renderCloud(); throw new Error(c.status || 'Yuborilmadi'); }
 }
 
+// ---- 🕘 Bulutdagi bazaning oldingi holatlari: Excel'ga yuklab olish yoki o'sha holatga qaytarish
+async function openVersion(commit) {
+  const c = state.cloud;
+  const text = await Sync.fetchAt(c.token, commit);
+  try { return (await Sync.open(text, null, c.session.key)).payload; } catch (e) { /* boshqa kod bilan saqlangan */ }
+  const code = await new Promise((resolve) => {
+    const dlg = dialog(`<form method="dialog" class="dlg-form"><div class="dlg-head"><h3>Kirish kodi</h3><button type="button" class="icon-btn" data-close>✕</button></div>
+      <div class="dlg-body" style="grid-template-columns:1fr"><p class="small muted">Bu holat boshqa kod bilan saqlangan. O'sha paytdagi kodni kiriting.</p><input type="password" id="hv-code" autocomplete="current-password"></div>
+      <div class="dlg-foot"><button type="button" data-close>Bekor qilish</button><button type="submit" class="primary" id="hv-ok">Ochish</button></div></form>`);
+    dlg.querySelectorAll('[data-close]').forEach((b) => (b.onclick = () => { dlg.close(); resolve(null); }));
+    dlg.querySelector('#hv-ok').onclick = () => { const v = dlg.querySelector('#hv-code').value; dlg.close(); resolve(v); };
+  });
+  if (!code) throw new Error('Bekor qilindi');
+  return (await Sync.open(text, code)).payload;
+}
+
+async function downloadVersion(commit, when) {
+  const p = await openVersion(commit);
+  const db = p.db;
+  if (!db || !db.fields) throw new Error("Bu holatda baza yo'q");
+  const idx = db.fields.map((f, i) => (f.virtual ? -1 : i)).filter((i) => i >= 0);
+  const blob = await XlsxWrite.buildWorkbook({
+    sheetName: 'Baza', headers: idx.map((i) => db.fields[i].label || db.fields[i].name),
+    rows: db.rows.map((r) => idx.map((i) => r[i] ?? '')), minWidths: idx.map(() => 14),
+  });
+  downloadBlob(blob, `Baza ${when.replace(/[/:]/g, '-')} holati (${db.rows.length} ta).xlsx`);
+}
+
+async function restoreVersion(commit, when) {
+  const c = state.cloud;
+  const p = await openVersion(commit);
+  if (!p.db) throw new Error("Bu holatda baza yo'q");
+  if (!confirm(`Baza ${when} dagi holatiga qaytarilsinmi? (${p.db.rows.length} ta o'quvchi)\nHozirgi holat ham tarixda saqlanib qoladi — kerak bo'lsa unga qaytish mumkin.`)) return;
+  // Bulutdagi hozirgi holat "asos" qilib olinadi — shunda eski holat ustun keladi (birlashtirishda yo'qolmaydi)
+  const cur = await Sync.fetchRemote(c.token);
+  if (cur) { c.sha = cur.sha; try { await setSyncBase((await Sync.open(cur.text, null, c.session.key)).payload); } catch (e) { /* asossiz */ } }
+  await applyPayload({ ...p, db: { ...p.db, editedAt: Date.now() } });
+  onDbChanged();
+  c.dirty = true;
+  await cloudPush();
+  toast(`Baza ${when} holatiga qaytarildi ✓`, 'ok');
+}
+
+async function renderHistory() {
+  const body = $('#cl-hist-body');
+  if (!body) return;
+  let list;
+  try { list = await Sync.history(state.cloud.token); } catch (e) { body.innerHTML = `<p class="bad small">${esc(e.message)}</p>`; return; }
+  const fmt = (d) => new Date(d).toLocaleString('uz', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  body.innerHTML = `<p class="small muted">Har bir saqlash shu yerda turadi. Istalgan holatni Excel qilib olish yoki bazani o'sha holatga qaytarish mumkin.</p>
+    <div class="hist-list">${list.map((h, i) => `<div class="hist-row"><span><b>${esc(fmt(h.date))}</b>${i === 0 ? ' <span class="badge ok">hozirgi</span>' : ''}${/qaytarildi/i.test(h.msg) ? ` <span class="muted small">${esc(h.msg.slice(0, 60))}</span>` : ''}</span>
+      <span><button data-hxl="${esc(h.sha)}" data-when="${esc(fmt(h.date))}">⬇ Excel</button>${i ? ` <button data-hback="${esc(h.sha)}" data-when="${esc(fmt(h.date))}">↩ Qaytarish</button>` : ''}</span></div>`).join('')}</div>`;
+  const run = (fn) => async (e) => { const b = e.currentTarget; const t = b.textContent; b.disabled = true; b.textContent = '…'; try { await fn(b.dataset.hxl || b.dataset.hback, b.dataset.when); } catch (err) { if (err.message !== 'Bekor qilindi') toast(err.message, 'err'); } b.disabled = false; b.textContent = t; };
+  body.querySelectorAll('[data-hxl]').forEach((b) => (b.onclick = run(downloadVersion)));
+  body.querySelectorAll('[data-hback]').forEach((b) => (b.onclick = run(async (sha, when) => { await restoreVersion(sha, when); renderHistory(); })));
+}
+
 function renderCloud() {
   renderHeader();
   const box = $('#cloud-box');
@@ -1620,6 +1677,9 @@ function renderCloud() {
         <button id="cl-pull">Bulutdan yangilash</button>
         <button id="cl-push" class="${c.dirty ? 'primary' : ''}">Bulutga yuborish</button>
       </div>
+      <details id="cl-hist"><summary class="small">🕘 Bazaning oldingi holatlari (tarix)</summary>
+        <div id="cl-hist-body"><p class="muted small">Yuklanmoqda…</p></div>
+      </details>
       <details><summary class="small">Boshqa amallar</summary>
         <div class="row-btns">
           <button id="cl-recode">Kodni o'zgartirish</button>
@@ -1627,6 +1687,7 @@ function renderCloud() {
         </div>
       </details>`;
     $('#cl-pull').onclick = () => cloudPull(true);
+    $('#cl-hist').ontoggle = (e) => { if (e.target.open) renderHistory(); };
     $('#cl-push').onclick = () => cloudPush();
     $('#cl-recode').onclick = async () => {
       const a = prompt('Yangi kod (kamida 8 belgi):');

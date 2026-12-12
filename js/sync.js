@@ -155,5 +155,19 @@
     return (await res.json()).content.sha;
   }
 
-  g.Sync = { CONFIG, toB64, fromB64, seal, open, newSession, fetchRemote, remoteSha, putRemote };
+  // Bazaning oldingi holatlari (git tarixi): [{ sha, date }]
+  async function history(token) {
+    const u = `https://api.github.com/repos/${CONFIG.owner}/${CONFIG.repo}/commits?path=${encodeURIComponent(CONFIG.path)}&sha=${encodeURIComponent(CONFIG.branch)}&per_page=60&t=${Date.now()}`;
+    const res = await fetch(u, { headers: headers(token), cache: 'no-store' });
+    if (!res.ok) throw await apiError(res);
+    return (await res.json()).map((c) => ({ sha: c.sha, date: c.commit.committer.date, msg: c.commit.message.split('\n')[0] }));
+  }
+  async function fetchAt(token, commit) {
+    let res = await fetch(`https://raw.githubusercontent.com/${CONFIG.owner}/${CONFIG.repo}/${commit}/${CONFIG.path}`, { cache: 'no-store' }).catch(() => null);
+    if (!res || !res.ok) res = await fetch(`${API}?ref=${commit}`, { headers: headers(token, true), cache: 'no-store' });
+    if (!res.ok) throw await apiError(res);
+    return res.text();
+  }
+
+  g.Sync = { CONFIG, toB64, fromB64, seal, open, newSession, fetchRemote, remoteSha, putRemote, history, fetchAt };
 })(typeof window !== 'undefined' ? window : globalThis);

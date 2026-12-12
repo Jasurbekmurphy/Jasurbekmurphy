@@ -724,3 +724,6 @@ table.resp-tbl td.wrap { white-space: normal; min-width: 180px; font-size: 12.5p
 .bb-row #bb-w { flex: 2 1 220px; min-width: 0; }
 .bb-row #bb-t { flex: 1 1 150px; min-width: 0; }
 .bb-row #bb-s { flex: 1 1 120px; min-width: 0; text-align: right; }
+.hist-list { display: flex; flex-direction: column; gap: 6px; max-height: 50vh; overflow: auto; margin-top: 8px; }
+.hist-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; }
+.hist-row button { min-height: 34px; padding: 4px 10px; font-size: 13px; }
