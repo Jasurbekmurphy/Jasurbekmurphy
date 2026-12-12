@@ -230,10 +230,21 @@ function mergePlan(oldDb, newDb, opts = {}) {
     if (n) { updatedRows++; updatedCells += n; }
   }
   const mapping = newDb.fields.map((f, i) => ({ from: f.label, to: map[i] >= 0 ? oldDb.fields[map[i]].label : null }));
+  // Bazada bor, lekin faylda yo'q o'quvchilar (fayl to'liq ro'yxat bo'lsa — o'chirilishi mumkin)
+  const gi0 = gField(oldDb);
+  const newToks = rows.slice(oldDb.rows.length).map((r) => (oName >= 0 ? Match.personTokens(r[oName]) : []));
+  const stale = oldDb.rows.map((_, i) => i).filter((i) => !used.has(i)).map((i) => {
+    const t = toks[i] || [];
+    let near = '';
+    newToks.forEach((nt, j) => { if (!near && t.length >= 2 && Match.personScore(t, nt) >= 0.8) near = rows[oldDb.rows.length + j][oName]; });
+    return { i, name: oName >= 0 ? rows[i][oName] : '', group: gi0 >= 0 ? rows[i][gi0] : '', near };
+  });
+  const pruneSet = add && opts.prune ? new Set(stale.map((x) => x.i)) : null;
   const keepFields = add ? fields : fields.slice(0, oldDb.fields.length);
-  const outRows = add ? rows : rows.map((r) => r.slice(0, oldDb.fields.length));
+  let outRows = add ? rows : rows.map((r) => r.slice(0, oldDb.fields.length));
+  if (pruneSet) outRows = outRows.filter((_, i) => !pruneSet.has(i));
   return { db: { ...oldDb, fields: keepFields, rows: outRows }, added, updatedRows, updatedCells, newFields: add ? newFields : [], ignoredFields: add ? [] : newFields,
-    changes, addedNames, mapping, byNameN, skipped, fuzzy, jConflicts, matched: used.size - added };
+    changes, addedNames, mapping, byNameN, skipped, fuzzy, jConflicts, stale, pruned: pruneSet ? pruneSet.size : 0, matched: used.size - added };
 }
 
 // ---------------------------------------------------------------- TAHRIRLASH paneli (Excel'ga o'xshash jadval)
