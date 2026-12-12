@@ -178,12 +178,25 @@ function mergePlan(oldDb, newDb, opts = {}) {
     return a.length >= 2 && b.length >= 2 && Match.similarity(a[0], b[0]) < 0.6 && Match.similarity(a[1], b[1]) < 0.6;
   };
   let jConflicts = 0;
-  for (const nr of newDb.rows) {
+  // 1-bosqich: JShShIR bo'yicha hamma juftliklar oldindan band qilinadi — shunda ism bo'yicha qidiruv
+  // boshqa o'quvchining JShShIR'i yozilgan qatorni egallab olmaydi (natija tartibga bog'liq bo'lmaydi)
+  const jAt = new Map();
+  newDb.rows.forEach((nr, fi) => {
+    const k = keyOf(newDb, nr);
+    if (!k || seenK.has(k)) return;
+    seenK.add(k);
+    const at = index.get(k);
+    if (at !== undefined && !used.has(at)) { used.add(at); jAt.set(fi, at); }
+  });
+  seenK.clear();
+  for (const [fi, nr] of newDb.rows.entries()) {
     const k = keyOf(newDb, nr);
     if (k && seenK.has(k)) continue; // faylda takror
     if (k) seenK.add(k);
-    let at = k ? index.get(k) : undefined;
-    if (at !== undefined && (used.has(at) || otherPerson(at, nr))) { at = undefined; jConflicts++; }
+    let at = jAt.get(fi);
+    // JShShIR mos, ism boshqa: bazada ism-familiya ustuni surilib ketgan (JShShIR, sana, korxona — to'g'ri).
+    // Qator JShShIR bo'yicha olinadi; "ismni to'g'rilash" belgilansa — ism rasmiy ro'yxatdagidek bo'ladi.
+    if (at !== undefined && otherPerson(at, nr)) jConflicts++;
     let how = 'j';
     if (at === undefined) {
       const fileJ = nJ >= 0 ? Match.digits(nr[nJ]) : '';
