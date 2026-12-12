@@ -169,10 +169,21 @@ function mergePlan(oldDb, newDb, opts = {}) {
 
   let added = 0, updatedRows = 0, updatedCells = 0, byNameN = 0;
   const changes = [], addedNames = [], skipped = [], fuzzy = [];
+  const seenK = new Set();
+  // JShShIR bir xil, lekin ism-familiya butunlay boshqa — bazada JShShIR xato yozilgan (boshqa odamniki)
+  const otherPerson = (i, nr) => {
+    if (oName < 0 || nName < 0) return false;
+    const a = Match.personTokens(nr[nName]), b = Match.personTokens(rows[i][oName]);
+    // familiya ham, ism ham umuman o'xshamasa — boshqa odam (imlo farqlari, "Visola/Visolaxon" — bir odam)
+    return a.length >= 2 && b.length >= 2 && Match.similarity(a[0], b[0]) < 0.6 && Match.similarity(a[1], b[1]) < 0.6;
+  };
+  let jConflicts = 0;
   for (const nr of newDb.rows) {
     const k = keyOf(newDb, nr);
+    if (k && seenK.has(k)) continue; // faylda takror
+    if (k) seenK.add(k);
     let at = k ? index.get(k) : undefined;
-    if (at !== undefined && used.has(at)) continue; // faylda takror
+    if (at !== undefined && (used.has(at) || otherPerson(at, nr))) { at = undefined; jConflicts++; }
     let how = 'j';
     if (at === undefined) {
       const fileJ = nJ >= 0 ? Match.digits(nr[nJ]) : '';
@@ -180,7 +191,7 @@ function mergePlan(oldDb, newDb, opts = {}) {
       // Faylda to'g'ri JShShIR bor, bazadagisi boshqa: faqat ism to'liq mos bo'lsa
       if (r.at !== undefined && fileJ.length === 14 && oJ >= 0) {
         const dbJ = Match.digits(rows[r.at][oJ]);
-        if (dbJ.length === 14 && dbJ !== fileJ && !r.exact) r.at = undefined;
+        if (dbJ.length === 14 && dbJ !== fileJ && !r.exact && !sameGroup(r.at, nr)) r.at = undefined; // o'sha guruhda bo'lsa — bir odam
       }
       at = r.at;
       how = r.exact ? 'name' : 'fuzzy';
@@ -208,7 +219,7 @@ function mergePlan(oldDb, newDb, opts = {}) {
     nr.forEach((v, i) => {
       if (v == null || String(v).trim() === '') return;   // bo'sh qiymat bazadagini o'chirmaydi
       const t = target[i];
-      if (t === oName && i === nName) return;              // ism-familiya bazadagicha qoladi
+      if (t === oName && i === nName && !opts.names) return; // ism-familiya bazadagicha qoladi (so'ralmasa)
       if (!add && t >= oldDb.fields.length) return;        // bazada yo'q ustun olinmaydi
       const old = row[t];
       if (String(old ?? '') === String(v)) return;
@@ -222,7 +233,7 @@ function mergePlan(oldDb, newDb, opts = {}) {
   const keepFields = add ? fields : fields.slice(0, oldDb.fields.length);
   const outRows = add ? rows : rows.map((r) => r.slice(0, oldDb.fields.length));
   return { db: { ...oldDb, fields: keepFields, rows: outRows }, added, updatedRows, updatedCells, newFields: add ? newFields : [], ignoredFields: add ? [] : newFields,
-    changes, addedNames, mapping, byNameN, skipped, fuzzy, matched: used.size - added };
+    changes, addedNames, mapping, byNameN, skipped, fuzzy, jConflicts, matched: used.size - added };
 }
 
 // ---------------------------------------------------------------- TAHRIRLASH paneli (Excel'ga o'xshash jadval)

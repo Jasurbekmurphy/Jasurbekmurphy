@@ -348,9 +348,10 @@ function renderPending() {
         ? "Baza asosiy: fayldagi o'quvchilar bazadan topiladi (JShShIR yoki ism-familiya bo'yicha, kirill/lotin farqi hisobga olinadi) va ularning ma'lumoti fayldagi bilan to'g'rilanadi. Bazada yo'q o'quvchilar va ustunlar olinmaydi. Ism-familiya bazadagicha qoladi."
         : p.mode === 'merge'
         ? "Bazadagilar yangilanadi, bazada yo'q o'quvchilar ham qo'shiladi. Hech kim o'chirilmaydi."
-        : "Baza butunlay shu fayl bilan almashtiriladi. Faylda yo'q o'quvchilar o'chadi, ilovada qilingan tahrirlar yo'qoladi."}</p>`;
+        : "Baza butunlay shu fayl bilan almashtiriladi. Faylda yo'q o'quvchilar o'chadi, ilovada qilingan tahrirlar yo'qoladi."}</p>
+      ${p.mode !== 'replace' ? `<label class="check"><input type="checkbox" id="pending-names" ${p.fixNames ? 'checked' : ''}> ✍️ Ism-familiyani ham fayldagidek to'g'rilash <span class="muted small">(faqat harflari farq qilsa; kirill/lotin farqi hisobga olinmaydi)</span></label>` : ''}`;
     if (p.mode === 'update' || p.mode === 'merge') {
-      const plan = mergePlan(state.db, fixedP, { add: p.mode === 'merge' });
+      const plan = mergePlan(state.db, fixedP, { add: p.mode === 'merge', names: !!p.fixNames });
       p.plan = plan;
       const upd = p.mode === 'update';
       planHtml = `
@@ -363,6 +364,7 @@ function renderPending() {
           <ul class="small maplist-mini">${plan.mapping.map((m) => `<li>${esc(m.from)} → ${m.to ? `<b>${esc(m.to)}</b>` : upd ? '<span class="muted">bazada yo\'q — olinmaydi</span>' : '<span class="warn">yangi ustun sifatida qo\'shiladi</span>'}</li>`).join('')}</ul>
         </details>
         ${plan.byNameN ? `<p class="small muted">${plan.byNameN} ta o'quvchi JShShIR'siz — ism-familiya bo'yicha topildi.</p>` : ''}
+        ${plan.jConflicts ? `<p class="small warn">⚠️ ${plan.jConflicts} ta o'quvchining JShShIR'i bazada boshqa odamga yozilgan ekan — ular ism-familiya bo'yicha alohida topildi/qo'shildi.</p>` : ''}
         ${plan.fuzzy.length ? `<details><summary>Ism-familiya o'xshashligi bo'yicha topilganlar (${plan.fuzzy.length}) — tekshirib ko'ring</summary><ul class="small">${plan.fuzzy.map((f) => `<li>${esc(f.from ?? '')} → <b>${esc(f.to ?? '')}</b></li>`).join('')}</ul></details>` : ''}
         ${plan.skipped.length ? `<details><summary class="bad">Bazada topilmadi — olinmaydi (${plan.skipped.length})</summary><ul class="small">${plan.skipped.filter((x) => x.name != null).map((x) => `<li>${esc(x.name)}${x.near ? ` <span class="muted">(o'xshashi: ${esc(x.near)})</span>` : ''}</li>`).join('')}</ul></details>` : ''}
         ${plan.addedNames.length ? `<details><summary>Yangi qo'shiladigan o'quvchilar (${plan.added})</summary><ul class="small">${plan.addedNames.map((n) => `<li>${esc(n ?? '')}</li>`).join('')}</ul>
@@ -405,6 +407,8 @@ function renderPending() {
   };
   box.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => { p.mode = b.dataset.m; renderPending(); }));
   $('#pending-cancel').onclick = () => { state.pending = null; renderPending(); };
+  const pn = $('#pending-names');
+  if (pn) pn.onchange = () => { p.fixNames = pn.checked; renderPending(); };
   const sp = $('#pending-spell');
   if (sp) sp.onchange = () => { p.spellFix = sp.checked; renderPending(); };
   $('#pending-save').onclick = async () => {
@@ -413,7 +417,7 @@ function renderPending() {
       for (const it of Spell.scan(p)) p.rows[it.ri][it.fi] = it.to;
     }
     if (state.db && (p.mode === 'merge' || p.mode === 'update')) {
-      p.plan = mergePlan(state.db, p, { add: p.mode === 'merge' });
+      p.plan = mergePlan(state.db, p, { add: p.mode === 'merge', names: !!p.fixNames });
       db = { ...p.plan.db, fileName: p.fileName, file: p.file, importedAt: Date.now() };
     } else {
       db = { ...p, importedAt: Date.now() };
