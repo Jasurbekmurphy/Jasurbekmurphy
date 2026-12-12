@@ -1,28 +1,106 @@
-/* global companyKey, state, $, esc, toast, Match, saveLocal, cloudPush, studentKey, dbFieldIdx, XlsxWrite, downloadBlob, readWorkbook, readFile, dialog, findHeader , dispComp */
+/* global companyKey, state, $, esc, toast, Match, saveLocal, cloudPush, studentKey, dbFieldIdx, XlsxWrite, downloadBlob, readWorkbook, readFile, dialog, findHeader, dispComp, computeView */
 'use strict';
-// Bandlik: o'quvchi rasmiy qayerda ishlaydi, maosh qanday olinadi (oylik / naqd) va oylik miqdori.
-// Ma'lumot bazaning ustunlariga tegmaydi — alohida saqlanadi: state.band[studentKey] = { w, t, s }
-//   w — rasmiy ish joyi, t — 'oylik' | 'naqd', s — oylik (so'm)
+// Bandlik: o'quvchi qayerda ishlaydi va qanday asosda. Ma'lumot bazaning o'z ustunlarida saqlanadi:
+//   Bandlik holati · Bandlik turi · Band bo'lgan korxona nomi · Band bo'lgan korxona INN · Ish haqqi
+// (avval alohida state.band'da saqlanardi — birinchi ochilishda shu ustunlarga ko'chiriladi)
 
-const bandUi = { q: '', group: '', kurs: '', comp: '', show: 'all', limit: 100, bw: null, bt: '', bs: '', bonly: true };
-const PAY = [['oylik', '💳 Oylik'], ['naqd', '💵 Naqd']];
-const payLabel = (t) => (t === 'naqd' ? 'Naqd pul' : t === 'oylik' ? 'Oylik' : '');
+const bandUi = { q: '', group: '', kurs: '', comp: '', show: 'all', limit: 100, bw: null, bt: '', bs: '', bh: '', bonly: true };
+const BAND_COLS = [
+  ['h', 'Bandlik holati', (c) => c.includes('bandlikholat')],
+  ['t', 'Bandlik turi', (c) => c.includes('bandlikturi')],
+  ['w', "Band bo'lgan korxona nomi", (c) => c.startsWith('band') && c.includes('korxonanomi')],
+  ['inn', "Band bo'lgan korxona INN", (c) => c.startsWith('band') && (c.includes('inn') || c.includes('stir'))],
+  ['s', 'Ish haqqi', (c) => c.includes('ishxaqqi') || c.includes('ishhaqqi') || c.includes('ishhakki')],
+];
+const isBandField = (f) => BAND_COLS.some(([, , t]) => t(Match.canon(f.name)));
+// Bandlik turi: kod ↔ yozuv
+const PAY = [['naqd', '💵 Naqd pul asosida'], ['oylik', '📄 Buyruq asosida']];
+const PAY_TEXT = { naqd: 'Naqd pul asosida', oylik: 'Buyruq asosida' };
+const payCode = (v) => { const s = Match.norm(v || ''); return /naqd|nakd/.test(s) ? 'naqd' : /buyruk|buyruq|oylik|karta|plastik|bank/.test(s) ? 'oylik' : ''; };
+const payLabel = (t) => PAY_TEXT[t] || '';
+const HOLAT = ['Doimiy ishda', 'Mavsumiy ishda', "Nogironligi sababli ishlamaydi", "Harbiy xizmatda", 'Chet elda', 'Ishlamaydi'];
 const fmtSum = (n) => (n ? String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') : '');
-const bandOf = (r) => (state.band || {})[studentKey(r)] || {};
+const str = (v) => (v == null ? '' : String(v).replace(/\s+/g, ' ').trim());
+
+let colCache = { f: null, n: 0, c: null };
+// Bandlik ustunlarining indekslari; create = true bo'lsa — yo'qlari bazaga qo'shiladi
+function bandCols(create) {
+  const F = state.db.fields;
+  if (!create && colCache.f === F && colCache.n === F.length) return colCache.c;
+  const c = {};
+  let added = false;
+  for (const [k, label, test] of BAND_COLS) {
+    let i = F.findIndex((f) => test(Match.canon(f.name)));
+    if (i < 0 && create) { F.push({ col: -1, name: label, label, num: k === 's' }); i = F.length - 1; added = true; }
+    c[k] = i;
+  }
+  if (added) for (const r of state.db.rows) while (r.length < F.length) r.push(null);
+  colCache = { f: F, n: F.length, c };
+  return c;
+}
+const hasBandCols = () => Object.values(bandCols(false)).some((i) => i >= 0);
+
+function bandOf(raw) {
+  if (!state.db) return {};
+  const c = bandCols(false);
+  const get = (k) => (c[k] >= 0 ? raw[c[k]] : null);
+  const tl = str(get('t'));
+  return { h: str(get('h')), tl, t: payCode(tl), w: str(get('w')), inn: str(get('inn')), s: +Match.digits(get('s')) || 0 };
+}
+
+// patch: { h, t (kod), w, inn, s } — bo'sh qiymat katakni tozalaydi
+function setBandRow(raw, patch) {
+  const c = bandCols(true);
+  for (const [k, v] of Object.entries(patch)) {
+    if (c[k] == null || c[k] < 0) continue;
+    let val = v;
+    if (k === 't') val = payLabel(v) || str(v);
+    if (k === 's') val = +v || null;
+    if (k === 'inn') val = Match.digits(v) || null;
+    if (typeof val === 'string') val = str(val) || null;
+    raw[c[k]] = val;
+  }
+}
 
 let bandTimer = null;
 async function bandChanged() {
-  state.stale = true; // dashboard ochilganda yangilanadi
+  state.db.editedAt = Date.now();
+  state.stale = true; // dashboard va boshqa bo'limlar ochilganda yangilanadi
   await saveLocal();
   clearTimeout(bandTimer);
-  bandTimer = setTimeout(() => cloudPush(), 2500);
+  bandTimer = setTimeout(() => { computeView(); cloudPush(); }, 1500);
 }
 
-function setBand(key, patch) {
-  state.band = { ...(state.band || {}) };
-  const v = { ...(state.band[key] || {}), ...patch };
-  for (const k of Object.keys(v)) if (v[k] === '' || v[k] == null || v[k] === 0) delete v[k];
-  if (Object.keys(v).length) state.band[key] = v; else delete state.band[key];
+// Eski alohida saqlangan bandlik (state.band) bazadagi bandlik ustunlariga ko'chiriladi —
+// faqat ustunlar butunlay bo'sh bo'lsa (masalan, endigina qo'shilgan yoki baza almashtirilgan). state.band zaxira bo'lib qoladi.
+function migrateBand() {
+  const old = state.band || {};
+  if (!state.db || !Object.keys(old).length || !hasBandCols()) return 0;
+  if (state.db.rows.some((raw) => { const b = bandOf(raw); return b.h || b.tl || b.w || b.inn || b.s; })) return 0;
+  let n = 0;
+  for (const raw of state.db.rows) {
+    const b = old[studentKey(raw)];
+    if (!b) continue;
+    const cur = bandOf(raw), patch = {};
+    if (b.w && !cur.w) patch.w = b.w;
+    if (b.t && !cur.tl) patch.t = b.t;
+    if (b.s && !cur.s) patch.s = b.s;
+    if (Object.keys(patch).length) { setBandRow(raw, patch); n++; }
+  }
+  return n;
+}
+
+// Bazada bandlik ustunlari bo'lmasa — qo'shiladi (va avvalgi ma'lumot ko'chiriladi)
+function ensureBandCols() {
+  if (!state.db || hasBandCols() && Object.values(bandCols(false)).every((i) => i >= 0)) {
+    const n = state.db ? migrateBand() : 0;
+    if (n) { bandChanged(); toast(`Bandlik: ${n} ta o'quvchining avvalgi ma'lumoti bandlik ustunlariga ko'chirildi ✓`, 'ok'); }
+    return;
+  }
+  bandCols(true);
+  const n = migrateBand();
+  bandChanged();
+  toast(`Bazaga bandlik ustunlari qo'shildi${n ? ` · ${n} ta o'quvchining avvalgi ma'lumoti ko'chirildi` : ''} ✓`, 'ok');
 }
 
 function bandRows() {
@@ -35,14 +113,15 @@ function bandRows() {
   const rows = all.filter(({ r, raw }) => {
     if (bandUi.group && String(r[gi] ?? '').trim() !== bandUi.group) return false;
     if (bandUi.kurs && String(r[ci] ?? '').trim() !== bandUi.kurs) return false;
-    // bazadagi biriktirilgan (rasmiy) korxona bo'yicha
+    // bazadagi biriktirilgan (dual ta'lim) korxona bo'yicha
     if (bandUi.comp && (cfi < 0 || (companyKey(raw[cfi]) || '__none') !== bandUi.comp)) return false;
     const b = bandOf(raw);
     if (bandUi.show === 'work' && !b.w) return false;
     if (bandUi.show === 'nowork' && b.w) return false;
     if (bandUi.show === 'oylik' && b.t !== 'oylik') return false;
     if (bandUi.show === 'naqd' && b.t !== 'naqd') return false;
-    if (q && !Match.norm(r[ni]).includes(q) && !Match.norm(b.w).includes(q)) return false;
+    if (bandUi.show.startsWith('h:') && b.h !== bandUi.show.slice(2)) return false;
+    if (q && !Match.norm(r[ni]).includes(q) && !Match.norm(b.w).includes(q) && !String(b.inn).includes(bandUi.q.trim())) return false;
     return true;
   });
   return { all, rows, gi, ci, ni, cfi };
@@ -75,44 +154,54 @@ function bandStats(list) {
 function bandStatsHtml(st) {
   return `
     <div><b>${st.total}</b><span>o'quvchi</span></div>
-    <div class="ok"><b>${st.work}</b><span>rasmiy ishlaydi</span></div>
-    <div><b>${st.oylik}</b><span>💳 oylik</span></div>
-    <div class="warn"><b>${st.naqd}</b><span>💵 naqd pul</span></div>
-    <div><b>${st.avg ? fmtSum(st.avg) : '—'}</b><span>o'rtacha oylik, so'm</span></div>`;
+    <div class="ok"><b>${st.work}</b><span>band (korxona yozilgan)</span></div>
+    <div><b>${st.oylik}</b><span>📄 buyruq asosida</span></div>
+    <div class="warn"><b>${st.naqd}</b><span>💵 naqd pul asosida</span></div>
+    <div><b>${st.avg ? fmtSum(st.avg) : '—'}</b><span>o'rtacha ish haqqi, so'm</span></div>`;
+}
+
+function holatOptions(all) {
+  const set = new Set(HOLAT);
+  for (const { raw } of all) { const h = bandOf(raw).h; if (h) set.add(h); }
+  return [...set];
 }
 
 function renderBand() {
   const box = $('#band-body');
   if (!box) return;
   if (!state.db || !state.view) { box.innerHTML = '<div class="box"><p class="muted">Baza bo\'sh. Avval "Baza" bo\'limida asosiy jadvalni yuklang.</p></div>'; return; }
+  ensureBandCols();
   const { all, rows, gi, ci, ni, cfi } = bandRows();
   const comps = bandCompanies(all, cfi);
   const selComp = comps.find((c) => c.k === bandUi.comp);
   if (bandUi.comp && !selComp) bandUi.comp = '';
   const vals = (idx) => (idx < 0 ? [] : [...new Set(all.map(({ r }) => String(r[idx] ?? '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'uz', { numeric: true })));
+  const holats = holatOptions(all);
   const shown = rows.slice(0, bandUi.limit);
   box.innerHTML = `
     <div class="box">
       <div class="stats" id="band-stats">${bandStatsHtml(bandStats(rows))}</div>
       <div class="band-bar">
-        <input type="search" id="bd-q" placeholder="F.I.Sh yoki ish joyi…" value="${esc(bandUi.q)}">
+        <input type="search" id="bd-q" placeholder="F.I.Sh, korxona yoki INN…" value="${esc(bandUi.q)}">
         ${ci >= 0 ? `<select id="bd-kurs"><option value="">Barcha kurslar</option>${vals(ci).map((v) => `<option value="${esc(v)}" ${bandUi.kurs === v ? 'selected' : ''}>${esc(v)}-kurs</option>`).join('')}</select>` : ''}
         ${gi >= 0 ? `<select id="bd-group"><option value="">Barcha guruhlar</option>${vals(gi).map((v) => `<option ${bandUi.group === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>` : ''}
-        ${comps.length ? `<select id="bd-comp" title="Bazadagi biriktirilgan korxona"><option value="">Barcha korxonalar</option>${comps.map((c) => `<option value="${esc(c.k)}" ${bandUi.comp === c.k ? 'selected' : ''}>${esc(c.name)} (${c.n})</option>`).join('')}</select>` : ''}
+        ${comps.length ? `<select id="bd-comp" title="Dual ta'limga biriktirilgan korxona"><option value="">Barcha korxonalar (dual)</option>${comps.map((c) => `<option value="${esc(c.k)}" ${bandUi.comp === c.k ? 'selected' : ''}>${esc(c.name)} (${c.n})</option>`).join('')}</select>` : ''}
         <select id="bd-show">
-          ${[['all', 'Hammasi'], ['work', 'Ishlaydiganlar'], ['nowork', 'Ish joyi yozilmagan'], ['oylik', '💳 Oylik oladiganlar'], ['naqd', '💵 Naqd oladiganlar']].map(([k, l]) => `<option value="${k}" ${bandUi.show === k ? 'selected' : ''}>${l}</option>`).join('')}
+          ${[['all', 'Hammasi'], ['work', 'Band (korxona yozilgan)'], ['nowork', 'Korxona yozilmagan'], ['oylik', '📄 Buyruq asosida'], ['naqd', '💵 Naqd pul asosida'], ...holats.map((h) => ['h:' + h, 'Holati: ' + h])].map(([k, l]) => `<option value="${esc(k)}" ${bandUi.show === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}
         </select>
       </div>
+      <datalist id="bd-holat">${holats.map((h) => `<option value="${esc(h)}">`).join('')}</datalist>
       ${rows.length ? `<details class="band-bulk" ${bandUi.bulkOpen ? 'open' : ''}>
         <summary>✏️ Ro'yxatdagi <b>${rows.length}</b> ta o'quvchiga birdan yozish</summary>
         <div class="bb-row">
-          <input id="bb-w" placeholder="Rasmiy ish joyi" value="${esc(bandUi.bw != null ? bandUi.bw : selComp && selComp.k !== '__none' ? selComp.name : '')}">
-          <select id="bb-t"><option value="">To'lov turi o'zgarmasin</option>${PAY.map(([t, l]) => `<option value="${t}" ${bandUi.bt === t ? 'selected' : ''}>${l}</option>`).join('')}</select>
-          <input id="bb-s" placeholder="Oylik, so'm" inputmode="numeric" value="${esc(bandUi.bs)}">
+          <input id="bb-h" list="bd-holat" placeholder="Bandlik holati" value="${esc(bandUi.bh)}">
+          <select id="bb-t"><option value="">Bandlik turi o'zgarmasin</option>${PAY.map(([t, l]) => `<option value="${t}" ${bandUi.bt === t ? 'selected' : ''}>${l}</option>`).join('')}</select>
+          <input id="bb-w" placeholder="Band bo'lgan korxona nomi" value="${esc(bandUi.bw != null ? bandUi.bw : selComp && selComp.k !== '__none' ? selComp.name : '')}">
+          <input id="bb-s" placeholder="Ish haqqi, so'm" inputmode="numeric" value="${esc(bandUi.bs)}">
           <button class="primary" id="bb-go">Qo'llash</button>
         </div>
         <label class="check small"><input type="checkbox" id="bb-only" ${bandUi.bonly ? 'checked' : ''}> Faqat bo'sh kataklarga yozish (oldin yozilganlari o'zgarmasin)</label>
-        <p class="small muted">Bo'sh qoldirilgan maydon o'zgartirilmaydi. Korxona tanlansa, ish joyiga uning nomi o'zi qo'yiladi.</p>
+        <p class="small muted">Bo'sh qoldirilgan maydon o'zgartirilmaydi. Korxona tanlansa, korxona nomiga uning nomi o'zi qo'yiladi.</p>
       </details>` : ''}
       <div class="band-xl">
         <button id="bd-xl">⬇ Excel</button>
@@ -121,15 +210,17 @@ function renderBand() {
       </div>
     </div>
     <div class="box band-list">
-      <div class="band-row band-head"><span>№</span><span>F.I.Sh</span><span>Rasmiy ish joyi</span><span>To'lov turi</span><span>Oylik, so'm</span></div>
+      <div class="band-row band-head"><span>№</span><span>F.I.Sh</span><span>Bandlik holati</span><span>Bandlik turi</span><span>Band bo'lgan korxona nomi</span><span>INN</span><span>Ish haqqi</span></div>
       ${shown.map(({ r, raw }, k) => {
-        const b = bandOf(raw), key = studentKey(raw);
-        return `<div class="band-row ${b.w ? 'on' : ''}" data-k="${esc(key)}">
+        const b = bandOf(raw);
+        return `<div class="band-row ${b.w ? 'on' : ''}" data-i="${state.db.rows.indexOf(raw)}">
           <span class="bd-n">${k + 1}</span>
           <span class="bd-name"><b>${esc(r[ni] ?? '')}</b><span class="muted small">${gi >= 0 ? esc(r[gi] ?? '') + '-guruh' : ''}${ci >= 0 && r[ci] != null ? ' · ' + esc(r[ci]) + '-kurs' : ''}</span></span>
-          <input class="bd-w" data-f="w" value="${esc(dispComp(b.w || ''))}" placeholder="Ish joyi (tashkilot nomi)…">
-          <span class="seg bd-t">${PAY.map(([t, l]) => `<button type="button" data-t="${t}" class="${b.t === t ? 'on' : ''}">${l}</button>`).join('')}</span>
-          <input class="bd-s" data-f="s" value="${esc(fmtSum(b.s))}" inputmode="numeric" placeholder="0">
+          <input class="bd-h" list="bd-holat" value="${esc(b.h)}" placeholder="Holati…">
+          <span class="seg bd-t">${PAY.map(([t, l]) => `<button type="button" data-t="${t}" class="${b.t === t ? 'on' : ''}" title="${esc(payLabel(t))}">${l}</button>`).join('')}</span>
+          <input class="bd-w" value="${esc(dispComp(b.w))}" placeholder="Korxona nomi…">
+          <input class="bd-inn" value="${esc(b.inn)}" inputmode="numeric" placeholder="INN">
+          <input class="bd-s" value="${esc(fmtSum(b.s))}" inputmode="numeric" placeholder="0">
         </div>`;
       }).join('') || '<p class="muted">Hech kim topilmadi.</p>'}
       ${rows.length > shown.length ? `<button class="more-btn" id="bd-more">Yana ${Math.min(100, rows.length - shown.length)} ta ko'rsatish (jami ${rows.length})</button>` : ''}
@@ -150,23 +241,25 @@ function bindBand(box, rows) {
   const bulk = box.querySelector('.band-bulk');
   if (bulk) {
     bulk.ontoggle = () => { bandUi.bulkOpen = bulk.open; };
-    const bw = $('#bb-w'), bt = $('#bb-t'), bs = $('#bb-s'), bo = $('#bb-only');
+    const bh = $('#bb-h'), bw = $('#bb-w'), bt = $('#bb-t'), bs = $('#bb-s'), bo = $('#bb-only');
+    bh.oninput = () => { bandUi.bh = bh.value; };
     bw.oninput = () => { bandUi.bw = bw.value; };
     bt.onchange = () => { bandUi.bt = bt.value; };
     bs.oninput = () => { const d = Match.digits(bs.value).slice(0, 12); bs.value = fmtSum(d); bandUi.bs = bs.value; };
     bo.onchange = () => { bandUi.bonly = bo.checked; };
     $('#bb-go').onclick = async () => {
-      const w = bw.value.replace(/\s+/g, ' ').trim(), t = bt.value, sum = +Match.digits(bs.value) || 0;
-      if (!w && !t && !sum) { toast("Yoziladigan qiymat kiritilmagan", 'err'); return; }
-      const what = [w && `ish joyi: «${w}»`, t && `to'lov turi: ${payLabel(t)}`, sum && `oylik: ${fmtSum(sum)} so'm`].filter(Boolean).join(', ');
+      const h = str(bh.value), w = str(bw.value), t = bt.value, sum = +Match.digits(bs.value) || 0;
+      if (!h && !w && !t && !sum) { toast("Yoziladigan qiymat kiritilmagan", 'err'); return; }
+      const what = [h && `holati: «${h}»`, t && `turi: ${payLabel(t)}`, w && `korxona: «${w}»`, sum && `ish haqqi: ${fmtSum(sum)} so'm`].filter(Boolean).join(', ');
       if (!confirm(`${rows.length} ta o'quvchiga ${what} yozilsinmi?${bo.checked ? "\n(Oldin yozilgan qiymatlar o'zgarmaydi.)" : "\n(Oldin yozilganlari ham almashtiriladi!)"}`)) return;
       let n = 0;
       for (const { raw } of rows) {
-        const key = studentKey(raw), cur = (state.band || {})[key] || {}, patch = {};
+        const cur = bandOf(raw), patch = {};
+        if (h && (!bo.checked || !cur.h)) patch.h = h;
         if (w && (!bo.checked || !cur.w)) patch.w = w;
-        if (t && (!bo.checked || !cur.t)) patch.t = t;
+        if (t && (!bo.checked || !cur.tl)) patch.t = t;
         if (sum && (!bo.checked || !cur.s)) patch.s = sum;
-        if (Object.keys(patch).length) { setBand(key, patch); n++; }
+        if (Object.keys(patch).length) { setBandRow(raw, patch); n++; }
       }
       await bandChanged();
       renderBand();
@@ -176,24 +269,22 @@ function bindBand(box, rows) {
   const more = $('#bd-more');
   if (more) more.onclick = () => { bandUi.limit += 100; renderBand(); };
   const refreshStats = () => { const el = $('#band-stats'); if (el) el.innerHTML = bandStatsHtml(bandStats(rows)); };
-  box.querySelectorAll('.band-row[data-k]').forEach((row) => {
-    const key = row.dataset.k;
-    row.querySelector('.bd-w').onchange = async (e) => {
-      setBand(key, { w: e.target.value.replace(/\s+/g, ' ').trim() });
-      row.classList.toggle('on', !!(state.band[key] || {}).w);
-      refreshStats();
-      await bandChanged();
-    };
+  box.querySelectorAll('.band-row[data-i]').forEach((row) => {
+    const raw = state.db.rows[+row.dataset.i];
+    if (!raw) return;
+    const save = async (patch) => { setBandRow(raw, patch); row.classList.toggle('on', !!bandOf(raw).w); refreshStats(); await bandChanged(); };
+    row.querySelector('.bd-h').onchange = (e) => save({ h: e.target.value });
+    row.querySelector('.bd-w').onchange = (e) => save({ w: e.target.value });
+    const inn = row.querySelector('.bd-inn');
+    inn.oninput = () => { inn.value = Match.digits(inn.value).slice(0, 14); };
+    inn.onchange = () => save({ inn: inn.value });
     const s = row.querySelector('.bd-s');
     s.oninput = () => { const d = Match.digits(s.value).slice(0, 12); const pos = s.value.length - s.selectionStart; s.value = fmtSum(d); const p = Math.max(0, s.value.length - pos); s.setSelectionRange(p, p); };
-    s.onchange = async () => { setBand(key, { s: +Match.digits(s.value) || 0 }); refreshStats(); await bandChanged(); };
+    s.onchange = () => save({ s: +Match.digits(s.value) || 0 });
     row.querySelectorAll('[data-t]').forEach((b) => (b.onclick = async () => {
-      const cur = (state.band[key] || {}).t;
-      const t = cur === b.dataset.t ? '' : b.dataset.t;
-      setBand(key, { t });
+      const t = bandOf(raw).t === b.dataset.t ? '' : b.dataset.t;
       row.querySelectorAll('[data-t]').forEach((x) => x.classList.toggle('on', x.dataset.t === t));
-      refreshStats();
-      await bandChanged();
+      await save({ t });
     }));
   });
   $('#bd-xl').onclick = downloadBand;
@@ -205,12 +296,12 @@ async function downloadBand() {
   const ji = state.db.fields.findIndex((f) => Match.canon(f.name).includes('jshshir'));
   const out = rows.map(({ r, raw }, k) => {
     const b = bandOf(raw);
-    return [k + 1, r[ni] ?? '', ji >= 0 ? String(raw[ji] ?? '') : '', ci >= 0 ? r[ci] ?? '' : '', gi >= 0 ? r[gi] ?? '' : '', b.w || '', payLabel(b.t), b.s || ''];
+    return [k + 1, r[ni] ?? '', ji >= 0 ? String(raw[ji] ?? '') : '', ci >= 0 ? r[ci] ?? '' : '', gi >= 0 ? r[gi] ?? '' : '', b.h, b.tl, b.w, b.inn, b.s || ''];
   });
   const blob = await XlsxWrite.buildWorkbook({
     title: "O'quvchilar bandligi", sheetName: 'Bandlik',
-    headers: ['№', 'F.I.Sh', 'JShShIR', 'Kurs', 'Guruh', 'Rasmiy ish joyi', "To'lov turi (oylik / naqd)", "Oylik (so'm)"],
-    rows: out, minWidths: [5, 34, 16, 6, 8, 34, 16, 14],
+    headers: ['№', 'F.I.Sh', 'JShShIR', 'Kurs', 'Guruh', 'Bandlik holati', 'Bandlik turi', "Band bo'lgan korxona nomi", "Band bo'lgan korxona INN", 'Ish haqqi'],
+    rows: out, minWidths: [5, 34, 16, 6, 8, 20, 18, 34, 14, 14],
   });
   downloadBlob(blob, 'Bandlik.xlsx');
 }
@@ -239,30 +330,30 @@ async function importBand(file) {
     const h = findHeader(sh, {
       name: (c) => c.includes('fish') || c.includes('familiya'),
       j: (c) => c.includes('jshshir'),
-      w: (c) => c.includes('ishjoyi') || c.includes('ishlayd') || c.includes('bandlik'),
-      t: (c) => c.includes('tolovturi') || c.includes('naqd'),
-      s: (c) => (c.includes('oylik') || c.includes('maosh')) && !c.includes('naqd') && !c.includes('tolovturi'),
+      h: (c) => c.includes('bandlikholat'),
+      t: (c) => c.includes('bandlikturi') || c.includes('tolovturi'),
+      w: (c) => (c.includes('band') && c.includes('korxona') && !c.includes('inn')) || c.includes('ishjoyi'),
+      inn: (c) => c.includes('inn') || c.includes('stir'),
+      s: (c) => c.includes('ishxaqqi') || c.includes('ishhaqqi') || ((c.includes('oylik') || c.includes('maosh')) && !c.includes('tolovturi')),
     });
-    if (!h || (h.cols.w < 0 && h.cols.t < 0 && h.cols.s < 0)) continue;
+    if (!h || ['h', 't', 'w', 'inn', 's'].every((k) => h.cols[k] < 0)) continue;
     for (let r = h.row + 1; r < sh.rows; r++) {
       const g = sh.grid[r];
-      const nm = h.cols.name >= 0 ? String(g[h.cols.name] ?? '').trim() : '';
-      const j = h.cols.j >= 0 ? g[h.cols.j] : '';
-      const w = h.cols.w >= 0 ? String(g[h.cols.w] ?? '').replace(/\s+/g, ' ').trim() : '';
-      const tRaw = h.cols.t >= 0 ? Match.norm(g[h.cols.t]) : '';
-      const t = /naqd|nakd/.test(tRaw) ? 'naqd' : /oylik|karta|plastik|bank/.test(tRaw) ? 'oylik' : '';
-      const s = h.cols.s >= 0 ? +Match.digits(g[h.cols.s]) || 0 : 0;
-      if (!w && !t && !s) continue;
+      const cell = (k) => (h.cols[k] >= 0 ? str(g[h.cols[k]]) : '');
+      const nm = cell('name'), j = h.cols.j >= 0 ? g[h.cols.j] : '';
+      const patch = {};
+      if (cell('h')) patch.h = cell('h');
+      if (cell('t')) patch.t = payCode(cell('t')) || cell('t');
+      if (cell('w')) patch.w = cell('w');
+      if (Match.digits(cell('inn'))) patch.inn = cell('inn');
+      if (+Match.digits(cell('s'))) patch.s = +Match.digits(cell('s'));
+      if (!Object.keys(patch).length) continue;
       const row = findRow(j, nm);
       if (!row) { if (nm || j) missing.push(nm || String(j)); continue; }
-      const patch = {};
-      if (w) patch.w = w;
-      if (t) patch.t = t;
-      if (s) patch.s = s;
-      updates.set(studentKey(row), { ...(updates.get(studentKey(row)) || {}), ...patch });
+      updates.set(row, { ...(updates.get(row) || {}), ...patch });
     }
   }
-  if (!updates.size && !missing.length) { toast("Faylda bandlik ustunlari topilmadi (Rasmiy ish joyi / To'lov turi / Oylik)", 'err'); return; }
+  if (!updates.size && !missing.length) { toast("Faylda bandlik ustunlari topilmadi (Bandlik holati / turi / korxona nomi / INN / Ish haqqi)", 'err'); return; }
   const dlg = dialog(`
     <form method="dialog" class="dlg-form">
       <div class="dlg-head"><h3>📤 Bandlik ma'lumotlarini yuklash</h3><button type="button" class="icon-btn" data-close aria-label="Yopish">✕</button></div>
@@ -274,7 +365,7 @@ async function importBand(file) {
     </form>`);
   dlg.querySelectorAll('[data-close]').forEach((b) => (b.onclick = () => dlg.close()));
   dlg.querySelector('#bi-go').onclick = async () => {
-    for (const [k, patch] of updates) setBand(k, patch);
+    for (const [row, patch] of updates) setBandRow(row, patch);
     dlg.close();
     await bandChanged();
     renderBand();

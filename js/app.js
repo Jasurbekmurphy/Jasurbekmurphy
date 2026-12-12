@@ -1,4 +1,4 @@
-/* global placeFromList, XLSX, Match, XlsxFill */
+/* global placeFromList, isBandField, XLSX, Match, XlsxFill */
 'use strict';
 
 // ---------------------------------------------------------------- yordamchilar
@@ -980,7 +980,8 @@ const companyKey = (name) => Match.norm(name).replace(/\s+/g, '');
 
 function dbFieldIdx(...keys) {
   if (!state.db) return -1;
-  return state.db.fields.findIndex((f) => keys.some((k) => Match.canon(f.name).includes(k)));
+  // bandlik ustunlari ("Band bo'lgan korxona nomi" va h.k.) boshqa ustunlar o'rniga topilmasin
+  return state.db.fields.findIndex((f) => !isBandField(f) && keys.some((k) => Match.canon(f.name).includes(k)));
 }
 
 function studentKey(row) { return rowKey(state.db, row); }

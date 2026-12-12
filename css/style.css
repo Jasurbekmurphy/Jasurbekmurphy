@@ -641,7 +641,7 @@ table.resp-tbl td.wrap { white-space: normal; min-width: 180px; font-size: 12.5p
 @media (max-width: 600px) { .band-bar select { flex: 1 1 140px; } }
 .bd-name b { color: var(--text); }
 .band-list { padding: 8px 12px; }
-.band-row { display: grid; grid-template-columns: 34px minmax(160px, 1.2fr) minmax(160px, 1.3fr) auto 130px; gap: 8px 10px; align-items: center; padding: 8px 4px; border-bottom: 1px solid var(--border); }
+.band-row { display: grid; grid-template-columns: 30px minmax(150px, 1.2fr) minmax(110px, .8fr) auto minmax(150px, 1.2fr) 110px 110px; gap: 8px 10px; align-items: center; padding: 8px 4px; border-bottom: 1px solid var(--border); }
 .band-row:last-of-type { border-bottom: 0; }
 .band-row.on { background: color-mix(in srgb, var(--ok) 6%, transparent); }
 .band-head { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .02em; }
@@ -650,13 +650,14 @@ table.resp-tbl td.wrap { white-space: normal; min-width: 180px; font-size: 12.5p
 .band-row input { min-width: 0; width: 100%; }
 .bd-s { text-align: right; font-variant-numeric: tabular-nums; }
 .bd-t button { padding: 2px 10px; font-size: 12px; white-space: nowrap; }
-@media (max-width: 860px) {
+@media (max-width: 1250px) {
   .band-head { display: none; }
   .band-row { grid-template-columns: 26px auto minmax(0, 1fr); padding: 10px 2px; }
   .band-row .bd-n { grid-row: 1; align-self: start; padding-top: 2px; }
   .band-row .bd-name { grid-column: 2 / -1; }
-  .band-row .bd-w { grid-column: 2 / -1; }
-  .band-row .bd-t { grid-column: 2; justify-self: start; }
+  .band-row .bd-w, .band-row .bd-h { grid-column: 2 / -1; }
+  .band-row .bd-t { grid-column: 2 / -1; justify-self: start; }
+  .band-row .bd-inn { grid-column: 2; }
   .band-row .bd-s { grid-column: 3; }
 }
 @media (max-width: 959px) { .tabs { gap: 0; } .tab { font-size: 10px; padding: 6px 0; letter-spacing: -.15px; } }
@@ -722,6 +723,7 @@ table.resp-tbl td.wrap { white-space: normal; min-width: 180px; font-size: 12.5p
 .band-bulk > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
 .bb-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
 .bb-row #bb-w { flex: 2 1 220px; min-width: 0; }
+.bb-row #bb-h { flex: 1 1 160px; min-width: 0; }
 .bb-row #bb-t { flex: 1 1 150px; min-width: 0; }
 .bb-row #bb-s { flex: 1 1 120px; min-width: 0; text-align: right; }
 .hist-list { display: flex; flex-direction: column; gap: 6px; max-height: 50vh; overflow: auto; margin-top: 8px; }

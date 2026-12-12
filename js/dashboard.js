@@ -149,7 +149,7 @@ function renderDashboard() {
   const iss = jshshirIssues(state.db);
   const spellN = Spell.scan(state.db).length;
   const problems = iss.bad.length + iss.dups.length;
-  // Bandlik (alohida bo'lim ma'lumotlari)
+  // Bandlik (bazadagi bandlik ustunlari)
   const bands = raw.map(bandOf);
   const bWork = bands.filter((x) => x.w).length;
   const bOylik = bands.filter((x) => x.t === 'oylik').length;
@@ -157,7 +157,7 @@ function renderDashboard() {
   const bSums = bands.filter((x) => x.s).map((x) => x.s);
   const bAvg = bSums.length ? Math.round(bSums.reduce((a, b) => a + b, 0) / bSums.length) : 0;
   const gen = genderCount(raw);
-  const groupsN = gi >= 0 ? new Set(rows.map((r) => r[gi]).filter((v) => v != null)).size : 0;
+  const groupsN = gi >= 0 ? new Set(rows.map((r) => String(r[gi] ?? '').trim()).filter(Boolean)).size : 0;
 
   const kpis = [
     kpi({ id: 'total', label: "Jami o'quvchilar", icon: '👥', value: total, sub: groupsN ? `${groupsN} ta guruh` : '' }),
@@ -168,8 +168,8 @@ function renderDashboard() {
     comp && kpi({ id: 'comp', label: 'Korxonalar', icon: '🏢', value: compN, sub: `🤝 hamkorlik: ${compWith} · 📋 buyruq: ${orderWith}`, pct: compN ? (compWith / compN) * 100 : 0 }),
     kpi({ id: 'stuc', label: "O'quvchi shartnomasi", icon: '📄', value: stuWith, of: need, pct: need ? (stuWith / need) * 100 : 0,
       sub: `${need - stuWith} ta o'quvchida yo'q` + (instN ? ` · 🎓 ${instN} ta ta'lim muassasasida` : '') + (cat4N ? ` · ${cat4N} ta 4-toifa` : ''), status: stuWith === need ? 'ok' : 'warn' }),
-    kpi({ id: 'band', label: 'Bandlik (rasmiy ishlaydi)', icon: '💼', value: bWork, of: total, pct: pct(bWork),
-      sub: bWork || bOylik || bNaqd ? `💳 oylik: ${bOylik} · 💵 naqd: ${bNaqd}${bAvg ? ` · o'rtacha ${fmtSum(bAvg)} so'm` : ''}` : "hali kiritilmagan · bosib Bandlik bo'limini oching" }),
+    kpi({ id: 'band', label: 'Bandlik (korxonada band)', icon: '💼', value: bWork, of: total, pct: pct(bWork),
+      sub: bWork || bOylik || bNaqd ? `📄 buyruq asosida: ${bOylik} · 💵 naqd pul: ${bNaqd}${bAvg ? ` · o'rtacha ${fmtSum(bAvg)} so'm` : ''}` : "hali kiritilmagan · bosib Bandlik bo'limini oching" }),
     cat4N ? kpi({ id: 'cat4', label: '4-toifa (korxonasiz)', icon: '🚫', value: cat4N, of: total, pct: pct(cat4N), sub: "korxonaga biriktirilmagan o'quvchilar · bosib ro'yxatni oching", status: 'warn' }) : null,
     kpi({ id: 'issues', label: "Ma'lumotdagi xatolar", icon: problems ? '⚠️' : '✓', value: problems, status: problems ? 'bad' : 'ok',
       sub: (problems ? `JShShIR xato: ${iss.bad.length} · dublikat: ${iss.dups.length}` : 'JShShIR hammasi to\'g\'ri') + (spellN ? ` · ✍️ imlo: ${spellN}` : '') }),
@@ -191,8 +191,8 @@ function renderDashboard() {
     const per = new Map();
     for (const x of bands) if (x.w) per.set(x.w, (per.get(x.w) || 0) + 1);
     charts.push(barChart('b', 'Bandlik: ish joylari', [...per].sort(sortCnt), { limit: 10, hint: "bosib ro'yxatni oching" }));
-    const pays = [['Oylik', bOylik], ['Naqd pul', bNaqd], ["Ko'rsatilmagan", bWork - bOylik - bNaqd]].filter(([, n]) => n > 0);
-    charts.push(barChart('bt', "Bandlik: to'lov turi", pays, { hint: "bosib ro'yxatni oching" }));
+    const pays = [['Buyruq asosida', bOylik], ['Naqd pul asosida', bNaqd], ["Ko'rsatilmagan", bWork - bOylik - bNaqd]].filter(([, n]) => n > 0);
+    charts.push(barChart('bt', 'Bandlik turi', pays, { hint: "bosib ro'yxatni oching" }));
   }
   if (mi >= 0) charts.push(barChart('m', 'Yashash joyi (MFY)', countBy(rows, mi).sort(sortCnt), { limit: 10 }));
   else if (hi >= 0) charts.push(barChart('h', 'Yashash hududi', countBy(rows, hi).sort(sortCnt), { limit: 10 }));
@@ -201,7 +201,7 @@ function renderDashboard() {
   const courseCards = courses.map(([v, n]) => {
     const cr = state.db.rows.filter((r) => String(r[ci] ?? '').trim() === v);
     const cg = genderCount(cr);
-    const g = gi >= 0 ? new Set(cr.map((r) => r[gi]).filter((x) => x != null)).size : 0;
+    const g = gi >= 0 ? new Set(cr.map((r) => String(r[gi] ?? '').trim()).filter(Boolean)).size : 0;
     const w = pay.length ? cr.filter(isWorking).length : null;
     const st = stay >= 0 ? cr.filter(isStay).length : null;
     return `<button class="course-card ${dashUi.course === v ? 'on' : ''}" data-course="${esc(v)}">
@@ -247,7 +247,7 @@ function renderDashboard() {
     const id = b.dataset.chart, v = b.dataset.v;
     if (id === 'b' || id === 'bt') {
       Object.assign(bandUi, { q: id === 'b' ? v : '', group: '', kurs: dashUi.course || '', limit: 100,
-        show: id === 'b' ? 'work' : v === 'Oylik' ? 'oylik' : v === 'Naqd pul' ? 'naqd' : 'work' });
+        show: id === 'b' ? 'work' : v === 'Buyruq asosida' ? 'oylik' : v === 'Naqd pul asosida' ? 'naqd' : 'work' });
       renderBand();
       showTab('p-band');
       return;
