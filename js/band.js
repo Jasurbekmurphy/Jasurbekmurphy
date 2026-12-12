@@ -91,7 +91,18 @@ function migrateBand() {
 }
 
 // Bazada bandlik ustunlari bo'lmasa — qo'shiladi (va avvalgi ma'lumot ko'chiriladi)
+// "O'qish turi" (Grant / Kontrakt) ustuni — bazada bo'lmasa, oxiriga qo'shiladi (Tahrirlash bo'limida to'ldiriladi)
+const STUDY_LABEL = "O'qish turi";
+function ensureStudyCol() {
+  const F = state.db.fields;
+  if (F.some((f) => Match.canon(f.name).includes('oqishturi'))) return false;
+  F.push({ col: -1, name: STUDY_LABEL, label: STUDY_LABEL, num: false });
+  for (const r of state.db.rows) while (r.length < F.length) r.push(null);
+  return true;
+}
+
 function ensureBandCols() {
+  if (state.db && ensureStudyCol()) { bandChanged(); toast("Bazaga «O'qish turi» ustuni qo'shildi (Grant / Kontrakt) — Tahrirlash bo'limida to'ldiring", 'ok'); }
   if (!state.db || hasBandCols() && Object.values(bandCols(false)).every((i) => i >= 0)) {
     const n = state.db ? migrateBand() : 0;
     if (n) { bandChanged(); toast(`Bandlik: ${n} ta o'quvchining avvalgi ma'lumoti bandlik ustunlariga ko'chirildi ✓`, 'ok'); }

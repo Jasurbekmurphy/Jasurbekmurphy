@@ -350,7 +350,7 @@ function renderEdit() {
             </label>
             <label>Yangi qiymat
               <input id="bulk-val" list="bulk-list" value="${esc(editUi.bulkVal)}" placeholder="Masalan: Қолади" autocomplete="off">
-              <datalist id="bulk-list">${editUi.bulkField === '' ? '' : [...new Set(db.rows.map((r) => r[+editUi.bulkField]).filter((v) => v != null && String(v).trim()))].slice(0, 200).map((v) => `<option value="${esc(v)}">`).join('')}</datalist>
+              <datalist id="bulk-list">${editUi.bulkField === '' ? '' : [...new Set([...(Match.canon(db.fields[+editUi.bulkField]?.name || '').includes('oqishturi') ? ['Kontrakt', 'Grant'] : []), ...db.rows.map((r) => r[+editUi.bulkField]).filter((v) => v != null && String(v).trim())])].slice(0, 200).map((v) => `<option value="${esc(v)}">`).join('')}</datalist>
             </label>
             <button class="primary" id="bulk-go">Qo'llash</button>
             <p class="fl-note">Bo'sh qoldirsangiz, o'sha ustun tozalanadi. Qo'llashdan oldin tasdiqlash so'raladi.</p>

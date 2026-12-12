@@ -157,12 +157,21 @@ function renderDashboard() {
   const bSums = bands.filter((x) => x.s).map((x) => x.s);
   const bAvg = bSums.length ? Math.round(bSums.reduce((a, b) => a + b, 0) / bSums.length) : 0;
   const gen = genderCount(raw);
+  // Ta'lim shakli (dual / kunduzgi) va o'qish turi (kontrakt / byudjet-grant)
+  const cntRe = (idx, re) => (idx >= 0 ? raw.filter((r) => re.test(Match.norm(r[idx] ?? ''))).length : 0);
+  const nDual = cntRe(si, /dual/), nKund = cntRe(si, /kunduz/);
+  const oi = dbFieldIdx('oqishturi');
+  const nKont = cntRe(oi, /kontrakt|shartnoma/), nByud = cntRe(oi, /grant|byudjet|budjet|davlat/);
   const groupsN = gi >= 0 ? new Set(rows.map((r) => String(r[gi] ?? '').trim()).filter(Boolean)).size : 0;
 
   const kpis = [
     kpi({ id: 'total', label: "Jami o'quvchilar", icon: '👥', value: total, sub: groupsN ? `${groupsN} ta guruh` : '' }),
     kpi({ id: 'gender', label: "O'g'il bolalar / qizlar", icon: '🧑‍🎓', value: `${gen.m} <small>/ ${gen.f}</small>`, pct: total ? (gen.m / total) * 100 : 0,
       sub: `👦 o'g'il: ${gen.m} (${Math.round(pct(gen.m))}%) · 👧 qiz: ${gen.f} (${Math.round(pct(gen.f))}%)${gen.u ? ` · aniqlanmadi: ${gen.u}` : ''}` }),
+    si >= 0 && kpi({ id: 'shakl', label: "Ta'lim shakli", icon: '🏫', value: `${nDual} <small>/ ${nKund}</small>`, pct: total ? (nDual / total) * 100 : 0,
+      sub: `🤝 dual: ${nDual} · 🏫 kunduzgi: ${nKund}${total - nDual - nKund > 0 ? ` · ko'rsatilmagan: ${total - nDual - nKund}` : ''}` }),
+    oi >= 0 && kpi({ id: 'oqish', label: "O'qish turi", icon: '🎓', value: `${nKont} <small>/ ${nByud}</small>`, pct: total ? (nKont / total) * 100 : 0,
+      sub: nKont || nByud ? `💰 kontrakt: ${nKont} · 🏛 byudjet (grant): ${nByud}${total - nKont - nByud > 0 ? ` · yozilmagan: ${total - nKont - nByud}` : ''}` : "hali yozilmagan · Tahrirlash bo'limida «O'qish turi» ustunini to'ldiring" }),
     working != null && kpi({ id: 'work', label: 'Ishlaydiganlar (oylik oladi)', icon: '💼', value: working, of: total, pct: pct(working), sub: `${Math.round(pct(working))}% · bosib ro'yxatni oching` }),
     stays != null && kpi({ id: 'stay', label: 'Korxonada ishda qoladi', icon: '🏭', value: stays, of: total, pct: pct(stays), sub: `${Math.round(pct(stays))}%` }),
     comp && kpi({ id: 'comp', label: 'Korxonalar', icon: '🏢', value: compN, sub: `🤝 hamkorlik: ${compWith} · 📋 buyruq: ${orderWith}`, pct: compN ? (compWith / compN) * 100 : 0 }),
@@ -274,7 +283,7 @@ function renderDashboard() {
     else if (id === 'cat4') openTableWith(vfield('stu'), '4-toifa');
     else if (id === 'stuc') openTableWith(vfield('stu'), '−');
     else if (id === 'issues') { editUi.mode = iss.bad.length ? 'bad' : iss.dups.length ? 'dup' : 'all'; renderEdit(); showTab('p-edit'); }
-    else if (id === 'gender') return;
+    else if (id === 'gender' || id === 'shakl' || id === 'oqish') return;
     else showTab('p-table');
   }
 }
