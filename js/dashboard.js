@@ -162,12 +162,17 @@ function renderDashboard() {
   const nDual = cntRe(si, /dual/), nKund = cntRe(si, /kunduz/);
   const oi = dbFieldIdx('oqishturi');
   const nKont = cntRe(oi, /kontrakt|shartnoma/), nByud = cntRe(oi, /grant|byudjet|budjet|davlat/);
+  // Baza toifasi: guruhdan (11/… — 11 baza, raqamli — 9 baza)
+  const n11 = gi >= 0 ? raw.filter((r) => /^11\s*\//.test(String(r[gi] ?? '').trim())).length : 0;
+  const n9 = gi >= 0 ? raw.filter((r) => /^\d+$/.test(String(r[gi] ?? '').trim())).length : 0;
   const groupsN = gi >= 0 ? new Set(rows.map((r) => String(r[gi] ?? '').trim()).filter(Boolean)).size : 0;
 
   const kpis = [
     kpi({ id: 'total', label: "Jami o'quvchilar", icon: '👥', value: total, sub: groupsN ? `${groupsN} ta guruh` : '' }),
     kpi({ id: 'gender', label: "O'g'il bolalar / qizlar", icon: '🧑‍🎓', value: `${gen.m} <small>/ ${gen.f}</small>`, pct: total ? (gen.m / total) * 100 : 0,
       sub: `👦 o'g'il: ${gen.m} (${Math.round(pct(gen.m))}%) · 👧 qiz: ${gen.f} (${Math.round(pct(gen.f))}%)${gen.u ? ` · aniqlanmadi: ${gen.u}` : ''}` }),
+    gi >= 0 && kpi({ id: 'baza', label: 'Baza toifasi', icon: '🎒', value: `${n9} <small>/ ${n11}</small>`, pct: total ? (n9 / total) * 100 : 0,
+      sub: `9 baza (50–71 guruhlar): ${n9} · 11 baza (11/1–11/8): ${n11}` }),
     si >= 0 && kpi({ id: 'shakl', label: "Ta'lim shakli", icon: '🏫', value: `${nDual} <small>/ ${nKund}</small>`, pct: total ? (nDual / total) * 100 : 0,
       sub: `🤝 dual: ${nDual} · 🏫 kunduzgi: ${nKund}${total - nDual - nKund > 0 ? ` · ko'rsatilmagan: ${total - nDual - nKund}` : ''}` }),
     oi >= 0 && kpi({ id: 'oqish', label: "O'qish turi", icon: '🎓', value: `${nKont} <small>/ ${nByud}</small>`, pct: total ? (nKont / total) * 100 : 0,
@@ -283,7 +288,7 @@ function renderDashboard() {
     else if (id === 'cat4') openTableWith(vfield('stu'), '4-toifa');
     else if (id === 'stuc') openTableWith(vfield('stu'), '−');
     else if (id === 'issues') { editUi.mode = iss.bad.length ? 'bad' : iss.dups.length ? 'dup' : 'all'; renderEdit(); showTab('p-edit'); }
-    else if (id === 'gender' || id === 'shakl' || id === 'oqish') return;
+    else if (id === 'gender' || id === 'shakl' || id === 'oqish' || id === 'baza') return;
     else showTab('p-table');
   }
 }

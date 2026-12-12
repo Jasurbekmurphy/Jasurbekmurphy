@@ -101,7 +101,25 @@ function ensureStudyCol() {
   return true;
 }
 
+// "Baza toifasi": 9 baza (50–71 guruhlar) / 11 baza (11/1 – 11/8) — guruhdan aniqlanadi, bo'sh kataklarga o'zi yoziladi
+const BASE_LABEL = 'Baza toifasi';
+const baseOfGroup = (g) => { const s = String(g ?? '').trim(); return /^11\s*\//.test(s) ? '11 baza' : /^\d+$/.test(s) ? '9 baza' : ''; };
+function ensureBaseCol() {
+  const F = state.db.fields;
+  let i = F.findIndex((f) => Match.canon(f.name).includes('bazatoifa'));
+  let added = false;
+  if (i < 0) { F.push({ col: -1, name: BASE_LABEL, label: BASE_LABEL, num: false }); i = F.length - 1; added = true; }
+  const gi = dbFieldIdx('gurux', 'guruh');
+  let n = 0;
+  for (const r of state.db.rows) {
+    while (r.length < F.length) r.push(null);
+    if ((r[i] == null || String(r[i]).trim() === '') && gi >= 0) { const v = baseOfGroup(r[gi]); if (v) { r[i] = v; n++; } }
+  }
+  return added || n > 0;
+}
+
 function ensureBandCols() {
+  if (state.db && ensureBaseCol()) bandChanged();
   if (state.db && ensureStudyCol()) { bandChanged(); toast("Bazaga «O'qish turi» ustuni qo'shildi (Grant / Kontrakt) — Tahrirlash bo'limida to'ldiring", 'ok'); }
   if (!state.db || hasBandCols() && Object.values(bandCols(false)).every((i) => i >= 0)) {
     const n = state.db ? migrateBand() : 0;
